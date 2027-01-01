@@ -50,6 +50,12 @@ and the offline queue demo. Candidate letters are randomized at each check.*
    permanently closing the run. Both preserve the reviewed files. Advancing
    even a demo can start configured models and execute generated code.
 
+![Copying a command in a session without terminal access](images/factory-command.png)
+
+*This scripted Desktop session cannot start a terminal. On a writable
+local server, the same action offers either opening Terminal or copying
+the command. Copying alone leaves the target and the run unchanged.*
+
 ![Reproduction steps for the failed candidate in light mode](images/factory-findings.png)
 
 The **Workbench** button and `/workbench` open an [optional local web

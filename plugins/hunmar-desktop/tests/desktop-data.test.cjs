@@ -295,7 +295,10 @@ async function windowHost(fs, choose) {
     Server: { IsLocal: () => true, IsLive: () => true, CanWrite: () => true },
     System: { CopyText: text => copies.push(text) },
     Layout: { OpenPanel: (key, options) => panels.push([key, { ...options }]) },
-    Dialog: { SelectAsync: spec => choose(spec, session) },
+    Dialog: {
+      SelectAsync: spec => choose(spec, session),
+      ConfirmAsync: spec => choose(spec, session) === "copy",
+    },
     Terminal: { Available: () => true, Create(spec) { launches.push({ ...spec }); return { Id: "new" } } },
   }
   fs.dirs[".runs"] = 1
@@ -357,7 +360,8 @@ test("a fresh run needs explicit consent to launch models", async () => {
   const host = await windowHost(fs, spec => { menu = spec; return "cancel" })
   assert.deepEqual(host.launches, [])
   await host.render().actions.decide("advance")
-  assert.equal(menu.value, "cancel")
+  assert.equal(menu.value, "copy")
+  assert.deepEqual(Array.from(menu.options, option => option.value), ["open", "copy"])
   assert.match(menu.body, /charges/)
   assert.deepEqual(host.launches, [])
   assert.deepEqual(host.copies, [])
@@ -382,7 +386,8 @@ test("a read-only host can offer an explicit safe copy without launching", async
   const host = await windowHost(workspace(), spec => { menu = spec; return "copy" })
   host.services.Server.CanWrite = () => false
   await host.render().actions.decide("abort")
-  assert.equal(menu.options.some(item => item.value === "open"), false)
+  assert.equal(menu.confirmLabel, "Copy command")
+  assert.equal(menu.options, undefined)
   assert.deepEqual(host.copies, ["python -m factory abort .runs/task"])
   assert.deepEqual(host.launches, [])
 })

@@ -3,7 +3,7 @@ const { discover, load, commandArgs, sameEvidence } = require("./data")
 const { panel } = require("./view")
 
 const prompts = {
-  land: ["Review approval", "Runs project checks. Inspect the diff and enter the commit prefix yourself in Terminal."],
+  land: ["Review approval", "Inspect the diff and recheck the commit in Terminal. Only enter its prefix if you approve."],
   changes: ["Request changes", "Enter feedback in Terminal. A separate advance starts the repair."],
   abort: ["Abort run", "Confirm in Terminal to close this run and block landing."],
   advance: ["Advance run", "Starts configured models and runs generated code. Model usage may incur charges."],
@@ -106,12 +106,19 @@ module.exports = plugin.defineWindow(ctx => {
       const cli = await workspace.StatAsync("factory/__main__.py")
       if (!current()) return
       const available = cli.exists && !cli.isDir && localTerminal(props)
-      const options = [{ value: "copy", label: "Copy command" }, { value: "cancel", label: "Cancel" }]
-      if (available) options.unshift({ value: "open", label: "Open terminal" })
-      const choice = await dialog.SelectAsync({
-        title, options, value: "cancel",
-        body: details + "\nOnly run in a trusted Factory checkout.\n" + props.directory + "\n" + command,
-      })
+      const body = details + "\n\nRun only in a trusted checkout.\n" + props.directory + "\n\n" + command
+      let choice
+      if (available) {
+        choice = await dialog.SelectAsync({
+          title, body, value: "copy",
+          options: [
+            { value: "open", label: "Open terminal", description: "Run this command in a fresh terminal" },
+            { value: "copy", label: "Copy command", description: "Inspect and run it yourself" },
+          ],
+        })
+      } else if (await dialog.ConfirmAsync({ title, body, confirmLabel: "Copy command" })) {
+        choice = "copy"
+      }
       if (!current() || (choice !== "open" && choice !== "copy")) return
 
       // A repair or another operator may have changed the run while the dialog was open.
