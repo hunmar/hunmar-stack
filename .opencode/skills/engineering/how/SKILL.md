@@ -1,6 +1,6 @@
 ---
 name: how
-description: "Trace how a subsystem actually works or identify which layer owns a behavior. Read-only."
+description: "Explain how existing code works. Trace a request, CLI command or state change through its functions and files. Read-only."
 ---
 
 State the question and the specific entry point you are tracing. Follow

@@ -11,11 +11,11 @@ independent solutions, request one repair if needed, and personally approve
 the exact commit. Optimize for reliable changes and low review effort.
 Keep the CLI as the source of truth and the offline demo working.
 
-In OpenCode, use `@poteto-mode` for the next concrete task. Load
-`project-goals` to resolve an unclear outcome, `design-principles` for
-tradeoffs and `empirical-research` for questions a probe can settle.
-Use `verify-hunmar` on the changed surface. For a saved pair use
-`arena` on the current round. Leave the decision to me.
+Choose the appropriate skill from the task itself. Keep the next change
+small. Define the outcome, resolve tradeoffs from the project’s decisions
+and run the cheapest experiment that could disprove your approach. Test
+the affected user journey. For a saved pair, compare the current round
+and leave the decision to me.
 
 ## Start with the current state
 

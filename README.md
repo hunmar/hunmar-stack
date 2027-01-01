@@ -7,23 +7,27 @@ logs and blind reviews. Only the owner can approve a local landing.
 
 [How to choose and synthesize](docs/synthesis.md) · [Self-hosted proof](docs/proof.md) · [OpenCode setup](docs/opencode.md) · [Desktop guide](docs/desktop.md)
 
-## Start with a skill
+## Describe the task
 
-Open this checkout in OpenCode Desktop. Type `@poteto` and press **Tab**
-to select **@poteto-mode**. Describe what you need, for example
-“Find why the queue starts jobs after a resize. Show a failing test
-before changing anything.” OpenCode loads the relevant skills on demand.
+Open this checkout in OpenCode Desktop and ask in plain language.
+OpenCode sees the project’s [skills](.opencode/skills) automatically.
+The model chooses a skill based on the outcome you ask for.
 
-For a working example, run the demo below and select **@arena**. Ask
-“Compare `.runs/queue-demo/run` against the brief. Show the deciding
-input and the strongest objection. Leave the files unchanged.”
+> Explain what happens in hunmar-stack from the moment I request changes in Desktop until the next round appears. Point out which functions do the work. No edits.
 
-[Skill guide and sources](docs/synthesis.md) · [Native skill files](.opencode/skills)
+In our [live CLI test](docs/skill-selection.md), this loaded `how`.
+After running the demo below, try a comparison in a new session.
+
+> Compare the two patches in `.runs/queue-demo/run`. Which should we keep and why? Read only.
+
+Look for `arena` in the session’s tool activity. A direct lookup should
+skip skills. You can still use `@` to override a choice.
+
+[Skill guide and sources](docs/synthesis.md)
 
 ## Choose the scope
 
-- **One clear fix.** Ask OpenCode to use the [hunmar skill](.opencode/skills/hunmar/SKILL.md).
-  Use Plan, Build and Review in an isolated topic checkout. Run the
+- **One clear fix.** Use Plan, Build and Review in an isolated topic checkout. Run the
   project's checks on the proposed commit and stop for owner review.
   This is the native workflow. It has no automatic landing.
 - **Competing approaches.** Agree on criteria, then use the paired

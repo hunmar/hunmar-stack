@@ -1,6 +1,6 @@
 ---
 name: arena
-description: "Compare competing solutions or synthesize an existing factory round. Score anonymous patches and recommend a base with evidence."
+description: "Compare two proposals or patches from a factory run, pick a base and explain which ideas to keep, borrow or reject."
 ---
 
 **Frame.** Name the user-visible outcome and three to six criteria

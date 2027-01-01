@@ -6,25 +6,30 @@ prototype can settle it. The owner approves every landing.
 
 ## Try the workflow
 
-In the hunmar-stack checkout, type `@` in Desktop’s composer. Select a
-skill with **Tab**, then describe the task. The selected skill appears
-as a chip. `@poteto-mode` chooses a playbook. `@hunmar` handles factory
-runs and owner handoff. You can also pick a specific skill directly.
+Describe what you want in a fresh OpenCode Desktop session in this
+checkout. Look for the matching skill in the tool activity. Each row
+below is a request you can send as written. The left column is the
+expected choice. [See how we tested selection](skill-selection.md).
+
+To override a choice, type `@` and select a skill with **Tab**.
+The skill appears as a chip in the composer.
 
 ![Selecting poteto-mode in the OpenCode Desktop composer](images/skills.png)
 
 *OpenCode Desktop 2.7.0 on Linux with a scripted conversation and a
-fixture populated from the project’s skill descriptions.*
+fixture that shows earlier versions of the skill descriptions.*
 
-| Select | Try this prompt |
+| Expected skill | Try this prompt |
 | --- | --- |
-| `@poteto-mode` | Trace the queue resize bug. Reproduce it with an existing test before proposing a change. |
-| `@project-goals` | Turn “make reviews faster” into a measurable outcome and a guardrail against missed defects. Identify missing baseline data. |
-| `@design-principles` | Should this fix use one session or two independent builds? Apply our decision files and name what could reverse the choice. |
-| `@empirical-research` | Design a five-task comparison. Measure owner minutes and unique confirmed defects. Do no paid work. |
-| `@verify-hunmar` | Exercise the offline demo in a fresh directory. Verify the failure after a resize and that the target did not move. |
-| `@interrogate` | Check the reported failure against the exact round and SHA. Separate contradictions from untested claims. |
-| `@reflect` | Find one recurring correction in this session. Suggest a test or one skill edit. Keep it a proposal. |
+| `how` | Trace the repair flow from the Desktop dialog through to the CLI. |
+| `tdd` | Fix the queue resize bug. Reproduce it with an existing test before changing code. |
+| `poteto-mode` | Plan a multi-phase migration of the panel, then implement and verify one step at a time. |
+| `project-goals` | Turn “make reviews faster” into a measurable outcome and a guardrail against missed defects. Identify missing baseline data. |
+| `design-principles` | Should this fix use one session or two independent builds? Apply our decision files and name what could reverse the choice. |
+| `empirical-research` | Design a five-task comparison. Measure owner minutes and unique confirmed defects. Do no paid work. |
+| `verify-hunmar` | Exercise the offline demo in a fresh directory. Verify the failure after a resize and that the target did not move. |
+| `interrogate` | Check the reported failure against the exact round and SHA. Separate contradictions from untested claims. |
+| `reflect` | Find one recurring correction in this session. Suggest a test or one skill edit. Keep it a proposal. |
 
 ## What came from Lauren Tan
 
@@ -72,8 +77,7 @@ memory, automatic merging and a service for tracking decisions.
 
 ## Synthesize in OpenCode Desktop
 
-After the [offline demo](desktop.md#first-run), select
-[`@arena`](../.opencode/skills/arena/SKILL.md) and ask “Compare
+After the [offline demo](desktop.md#first-run), ask “Compare
 `.runs/queue-demo/run`. Show the deciding case and the strongest
 objection. Leave the files and Git untouched.” The decisive input is
 four jobs running on three slots. Only the passing side dispatches zero

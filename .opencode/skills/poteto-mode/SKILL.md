@@ -1,6 +1,6 @@
 ---
 name: poteto-mode
-description: "Use Lauren Tan’s pstack workflow in OpenCode. Pick a focused playbook for an investigation, bug, feature, refactor or long task."
+description: "Coordinate a long, multi-phase engineering task with Lauren Tan’s pstack playbooks. Use a focused skill directly for one clear task."
 ---
 
 Restate the outcome and the smallest change that could achieve it.

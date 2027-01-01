@@ -55,9 +55,12 @@ interactive Plan mode in Desktop. See
 ## Where skills come from
 
 Desktop discovers the [project skills](../.opencode/skills) in this
-checkout. Type `@` in the composer to pick a skill, or ask the model to
-use it by name. See the [examples](synthesis.md). The `/factory` command
-opens the review panel independently of chat.
+checkout. Describe your task normally. [AGENTS.md](../AGENTS.md) guides
+the first tool choice. OpenCode sends descriptions to the model, which
+can call `skill` to load a full procedure. Inspect the tool activity for
+the chosen ID. [Live selection tests](skill-selection.md) cover this path.
+The `@` picker is an optional override. The `/factory` command opens the
+review panel independently of chat.
 
 In another project's builder clones the adapter adds the absolute path to
 [engineering](../.opencode/skills/engineering) to the worker's native

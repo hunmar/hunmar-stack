@@ -1,6 +1,6 @@
 ---
 name: interrogate
-description: "Challenge a change or disputed reviewer finding with a reproducible counterexample. Read-only on the target."
+description: "Check a disputed review finding against the exact patch. Report a verified counterexample or the missing evidence. Leave the target unchanged."
 ---
 
 State the intended behavior, base, revision under review and boundary

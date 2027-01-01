@@ -1,6 +1,6 @@
 ---
 name: empirical-research
-description: "Test a disputed assumption, a performance claim or competing approaches against a baseline and a falsifier."
+description: "Design or run a fair experiment to test a claim. Compare against a baseline and identify what would disprove it."
 ---
 
 Use the target's `.factory/empirical-research.md` or the brief. Read the

@@ -1,6 +1,6 @@
 ---
 name: project-goals
-description: "Turn an outcome into measurable success criteria, a guardrail and a scoped task brief."
+description: "Write a task brief or define what success means with a measurable outcome, acceptance criteria and guardrails."
 ---
 
 Read the target's `.factory/project-goals.md` or its copy in the brief.

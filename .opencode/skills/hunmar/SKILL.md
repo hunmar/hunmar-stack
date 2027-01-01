@@ -1,6 +1,6 @@
 ---
 name: hunmar
-description: "Choose the smallest hunmar-stack workflow, resume a saved run or prepare a decision for the owner."
+description: "Start or resume a factory run, choose between single and paired work, or recover a stalled run."
 ---
 
 Work from the named target and its committed `.factory/` decisions.

@@ -1,6 +1,6 @@
 ---
 name: verify-hunmar
-description: "Exercise hunmar-stack behavior on the CLI or in Desktop. Use for verification, cancellation, repair, restart or stale approval checks."
+description: "Run a hunmar-stack smoke test or exercise a user journey in Desktop or the CLI, including cancel, restart and stale approvals."
 ---
 
 Choose the smallest relevant journey below. Work from the factory root
