@@ -67,7 +67,10 @@ def exercise(tmp, url):
     project.write(config_dir / "opencode.json", config)
     path = os.environ["PATH"]
     os.environ.clear()
+    # Two simultaneous first starts can both try to migrate the same empty SQLite
+    # file. Each standalone fixture needs only its own session and mock provider.
     os.environ.update(HOME=str(tmp / "home"), PATH=path, MOCK_API_KEY="dummy",
+                      OPENCODE_DB=":memory:",
                       OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1",
                       OPENCODE_MODELS_URL=url + "/models.json", OPENCODE_DISABLE_FFF="1",
                       OPENCODE_DISABLE_CLAUDE_CODE="1")
