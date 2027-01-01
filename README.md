@@ -1,13 +1,21 @@
 # hunmar-stack
 
-A local software factory for **OpenCode v2**. Give two builders the same task,
-check their work in separate Git clones, and ask two different models to
-review anonymous patches. The owner picks a passing commit and approves it
-at the terminal. The factory never pushes.
+A personal workflow for **OpenCode v2**. Start with one scoped change,
+automated checks and a human decision. When you need to compare designs,
+the Factory panel shows two isolated attempts, their diffs, verification
+logs and blind reviews. Only the owner can approve a local landing.
 
-[Factory decisions and tradeoffs](docs/factory.md) · [Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Desktop plugin](docs/desktop.md) · [Local workbench](docs/opencode-desktop.md) · [Repo collaboration](docs/collaboration.md) · [Skill experiments](docs/improve.md)
+[How to choose and synthesize](docs/synthesis.md) · [Self-hosted proof](docs/proof.md) · [OpenCode setup](docs/opencode.md) · [Desktop guide](docs/desktop.md)
 
-[Long-running goal for Codex and OpenCode](docs/goal.md)
+## Choose the scope
+
+- **One clear fix.** Ask OpenCode to use the [hunmar skill](.opencode/skills/hunmar/SKILL.md).
+  Use Plan, Build and Review in an isolated topic checkout. Run the
+  project's checks on the proposed commit and stop for owner review.
+  This is the native workflow. It has no automatic landing.
+- **Competing approaches.** Agree on criteria, then use the paired
+  workflow below. The CLI enforces a clean base, passing checks,
+  SHA-bound reviews and interactive approval.
 
 ## OpenCode Desktop
 
@@ -44,7 +52,7 @@ Open `../queue-demo/run/round-1/` and compare the patches, test logs and
 candidate. Run it to see the diff and recheck the commit. Type the displayed
 12 characters to advance the demo's local main branch. Press Enter to decline.
 
-## From task to review
+## Compare two implementations
 
 For a [prepared project](#run-a-real-task), configure the four model IDs in
 [OpenCode setup](docs/opencode.md) and use Desktop's Terminal.
@@ -162,3 +170,7 @@ The first two commands use only Python and Git. The third is an optional
 OpenCode integration test with a local simulated model. The five seeded
 regressions exercise the queue example. They say nothing about coverage of
 your own application.
+
+## Further reading
+
+[Source investigation](docs/research.md) · [Decisions and tradeoffs](docs/factory.md) · [Long-running goal](docs/goal.md) · [Skill experiments](docs/improve.md) · [Repository workflow](docs/collaboration.md)

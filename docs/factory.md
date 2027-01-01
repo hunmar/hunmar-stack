@@ -30,7 +30,7 @@ The built-in Review panel follows session changes. Our panel uses
 share refs and remotes. Independent clones keep a worker's Git operations
 apart from the target. A resumed conversation alone cannot verify a commit.
 
-## Run the loop
+## Run the paired loop
 
 Use Python 3.11+, Git and [OpenCode v2.7.0](opencode.md). Configure the
 four model IDs there and [prepare the project and brief](../README.md#run-a-real-task).
