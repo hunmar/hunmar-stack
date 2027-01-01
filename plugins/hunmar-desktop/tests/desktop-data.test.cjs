@@ -1,6 +1,6 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
-const { discover, load, canLand } = require("../gui/data.js")
+const { discover, load, canLand, landingCommand, summary } = require("../gui/data.js")
 
 const path = ".runs/task"
 const folder = path + "/round-1/"
@@ -77,7 +77,11 @@ test("an unfinished second round invalidates earlier checks and reviews", async 
   const run = await load(fs, path)
   assert.equal(run.round, 2)
   assert.equal(run.sides.A.passed, null)
-  assert.match(run.warning, /candidates/)
+  assert.match(run.warning, /Round 2 has no results/)
+  assert.equal(run.previous.sides.A.passed, true)
+  assert.equal(canLand(run.previous, "A"), false)
+  assert.equal(landingCommand(run.previous, "A"), "")
+  assert.equal(summary(run), "Checks incomplete")
   assert.equal(canLand(run, "A"), false)
 })
 
@@ -107,4 +111,59 @@ test("skip oversized evidence before opening it and retain other results", async
   assert.equal(fs.reads.includes(folder + "A.patch"), false)
   assert.equal(run.sides.A.log, "pass")
   assert.equal(canLand(run, "A"), false)
+})
+
+function repair() {
+  const fs = workspace()
+  const round2 = path + "/round-2/"
+  fs.dirs[path + "/round-2"] = 15
+  for (const [file, contents] of Object.entries(fs.files)) {
+    if (file.startsWith(folder)) fs.files[file.replace(folder, round2)] = structuredClone(contents)
+  }
+  const current = fs.files[round2 + "candidates.json"]
+  // The previous A is now B. Both sides pass, including the repaired change.
+  current.B = current.A
+  current.A = { sha: "c".repeat(40), builder: 2, passed: true }
+  fs.files[round2 + "A.patch"] = "repaired"
+  for (const review of fs.files[round2 + "reviews.json"]) {
+    review.report.B = review.report.A
+    review.report.A = { sha: current.A.sha, summary: "Rechecked", bugs: [] }
+  }
+  return fs
+}
+
+test("round history keeps separate evidence, counts and no landing shortcut after a shuffle", async () => {
+  const run = await load(repair(), path)
+  assert.equal(run.round, 2)
+  assert.equal(run.previous.round, 1)
+  assert.equal(run.previous.sides.A.patch, "first")
+  assert.equal(run.sides.A.patch, "repaired")
+  assert.equal(summary(run.previous), "1/2 passed · 2 findings")
+  assert.equal(summary(run), "2/2 passed · 0 findings")
+  assert.equal(landingCommand(run.previous, "A"), "")
+  assert.equal(landingCommand(run, "B"), "python -m factory land .runs/task B --expect-round 2 --expect-sha " + a)
+  assert.equal(landingCommand(run, "A;exit"), "")
+  assert.equal(landingCommand(run, "A").endsWith("c".repeat(40)), true)
+})
+
+test("a corrupt earlier round does not prevent review of the current one", async () => {
+  const fs = repair()
+  delete fs.files[folder + "candidates.json"]
+  const run = await load(fs, path)
+  assert.ok(run.previous.warning)
+  assert.equal(canLand(run, "A"), true)
+  assert.equal(landingCommand(run.previous, "A"), "")
+})
+
+test("a receipt applies only to the current round and blocks repeat commands", async () => {
+  const fs = repair()
+  fs.files[path + "/landed.json"] = { side: "B", base, sha: a }
+  const run = await load(fs, path)
+  assert.equal(run.landed, "B")
+  assert.equal(run.previous.landed, null)
+  assert.equal(landingCommand(run, "B"), "")
+  fs.files[path + "/landed.json"].sha = b
+  const mismatch = await load(fs, path)
+  assert.match(mismatch.warning, /mismatch/)
+  assert.equal(landingCommand(mismatch, "A"), "")
 })

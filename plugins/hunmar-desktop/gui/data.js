@@ -66,43 +66,24 @@ function attachReviews(run, reports) {
   run.reviewed = true
 }
 
-async function load(fs, path) {
-  if (typeof path !== "string" || !RUN.test(path)) throw Error("Invalid run path")
-  const run = {
-    path, title: "", branch: "", base: "", round: 0, landed: null,
+function blankRound(path, round, latestRound) {
+  return {
+    path, round, latestRound, landed: null,
     sides: { A: emptySide(), B: emptySide() }, reviewed: false, warning: "",
   }
+}
+
+async function readRound(fs, run) {
   try {
-    const state = await read(fs, path + "/run.json")
-    if (!sha(state?.base) || !text(state.branch) || typeof state.title !== "string") {
-      throw Error("Invalid run metadata")
-    }
-    run.title = state.title
-    run.branch = state.branch
-    run.base = state.base
-    const landed = await read(fs, path + "/landed.json", true)
-    if (landed !== undefined) {
-      if (!SIDES.includes(landed?.side) || landed.base !== run.base) throw Error("Invalid landing record")
-      run.landed = landed.side
-    }
-    // A partial round 2 must never fall back to round 1's passing results.
-    for (const number of [2, 1]) {
-      if ((await fs.StatAsync(path + "/round-" + number)).exists) {
-        run.round = number
-        break
-      }
-    }
-    if (!run.round && !run.landed) return run
-    if (!run.round) throw Error("Missing round for landed commit")
-    const folder = path + "/round-" + run.round + "/"
-    const entries = await read(fs, folder + "candidates.json")
+    const folder = run.path + "/round-" + run.round + "/"
+    const entries = await read(fs, folder + "candidates.json", true)
+    if (entries === undefined) throw Error("Round " + run.round + " has no results yet. Refresh after checks finish.")
     for (const side of SIDES) {
       const entry = entries?.[side]
       if (!sha(entry?.sha) || typeof entry.passed !== "boolean") throw Error("Incomplete candidate " + side)
       run.sides[side].sha = entry.sha
       run.sides[side].passed = entry.passed
     }
-    if (run.landed && landed.sha !== run.sides[run.landed].sha) throw Error("Landing record mismatch")
     for (const side of SIDES) {
       for (const ext of ["patch", "log"]) {
         try {
@@ -115,15 +96,65 @@ async function load(fs, path) {
     const reports = await read(fs, folder + "reviews.json", true)
     if (reports !== undefined) attachReviews(run, reports)
   } catch (error) {
+    run.warning = error.message || "Cannot load round evidence"
+  }
+}
+
+// The newest directory always owns the landing gate, even before checks finish.
+// Previous evidence is optional and cannot change that gate in either direction.
+async function load(fs, path) {
+  if (typeof path !== "string" || !RUN.test(path)) throw Error("Invalid run path")
+  const run = { ...blankRound(path, 0, 0), title: "", branch: "", base: "", previous: null }
+  try {
+    const state = await read(fs, path + "/run.json")
+    if (!sha(state?.base) || !text(state.branch) || typeof state.title !== "string") {
+      throw Error("Invalid run metadata")
+    }
+    run.title = state.title
+    run.branch = state.branch
+    run.base = state.base
+    const landed = await read(fs, path + "/landed.json", true)
+    if ((await fs.StatAsync(path + "/round-2")).exists) {
+      run.round = run.latestRound = 2
+      run.previous = blankRound(path, 1, 2)
+    } else if ((await fs.StatAsync(path + "/round-1")).exists) {
+      run.round = run.latestRound = 1
+    }
+    if (run.round) await readRound(fs, run)
+    if (run.previous) await readRound(fs, run.previous)
+    if (landed !== undefined) {
+      if (!run.round || !SIDES.includes(landed?.side) || landed.base !== run.base ||
+          !sha(landed.sha) || landed.sha !== run.sides[landed.side].sha) {
+        throw Error("Landing record mismatch")
+      }
+      run.landed = landed.side
+    }
+  } catch (error) {
     run.warning = error.message || "Cannot load run evidence"
   }
   return run
 }
 
-// The interactive CLI still verifies the patch and branch and requires human approval.
 function canLand(run, side) {
   return SIDES.includes(side) && run?.reviewed === true && !run.warning && !run.landed
-    && RUN.test(run.path) && run.sides[side].passed === true
+    && [1, 2].includes(run.round) && run.round === run.latestRound
+    && RUN.test(run.path) && run.sides[side].passed === true && sha(run.sides[side].sha)
 }
 
-module.exports = { discover, load, canLand }
+function landingCommand(run, side) {
+  if (!canLand(run, side)) return ""
+  return "python -m factory land " + run.path + " " + side +
+    " --expect-round " + run.round + " --expect-sha " + run.sides[side].sha
+}
+
+function summary(run) {
+  const items = SIDES.map(side => run.sides[side])
+  if (items.some(item => item.passed === null)) return "Checks incomplete"
+  const passing = items.filter(item => item.passed).length + "/2 passed"
+  if (!run.reviewed) return passing + " · Unreviewed"
+  let count = 0
+  for (const item of items) for (const report of item.reviews) count += report.bugs.length
+  return passing + " · " + count + (count === 1 ? " finding" : " findings")
+}
+
+module.exports = { discover, load, canLand, landingCommand, summary }

@@ -43,7 +43,13 @@ def main():
     land = commands.add_parser("land", help="Recheck, prompt for approval and fast-forward locally")
     land.add_argument("run", type=path)
     land.add_argument("side", choices=pipeline.SIDES)
-    land.set_defaults(func=lambda a: pipeline.land(a.run, a.side))
+    land.add_argument("--expect-round", type=int, choices=(1, 2),
+                      help="Require this review round (use with --expect-sha)")
+    land.add_argument("--expect-sha", metavar="SHA",
+                      help="Require the full reviewed commit ID (use with --expect-round)")
+    land.set_defaults(func=lambda a: pipeline.land(
+        a.run, a.side, expect_round=a.expect_round, expect_sha=a.expect_sha
+    ))
     sample = commands.add_parser("demo", help="Run a deterministic offline example in a new directory")
     sample.add_argument("directory", type=path)
     sample.set_defaults(func=lambda a: demo.demo(a.directory))

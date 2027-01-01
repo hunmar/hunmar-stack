@@ -2,6 +2,7 @@
 
 import fnmatch
 import json
+import re
 import secrets
 import sys
 import tempfile
@@ -159,12 +160,20 @@ def confirm(sha, bugs):
     return dismissed
 
 
-def land(run, side):
-    state = read(run / "run.json")
-    repo, base = Path(state["repo"]), state["base"]
+def land(run, side, *, expect_round=None, expect_sha=None):
+    if (expect_round is None) != (expect_sha is None):
+        raise ValueError("Use --expect-round and --expect-sha together")
+    if expect_sha is not None and not re.fullmatch(r"[0-9a-f]{40}(?:[0-9a-f]{24})?", expect_sha):
+        raise ValueError("--expect-sha requires a full Git commit ID")
     folder, entries = current(run)
+    if expect_round is not None and folder.name != f"round-{expect_round}":
+        raise ValueError("Review round changed. Refresh and inspect the latest candidates.")
     entry = entries[side]
     sha = entry["sha"]
+    if expect_sha is not None and sha != expect_sha:
+        raise ValueError("Candidate commit changed. Refresh and inspect the latest candidates.")
+    state = read(run / "run.json")
+    repo, base = Path(state["repo"]), state["base"]
     source = run / f"builder-{entry['builder']}"
     if entry["passed"] is not True:
         raise ValueError("Failed checks. Landing blocked.")

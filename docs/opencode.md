@@ -11,8 +11,15 @@ opencode debug config --standalone
 python -B scripts/smoke_opencode.py
 ```
 
-Run these from the factory root. The optional smoke test targets Linux and
-macOS. It starts a loopback server with a dummy key and a temporary home.
+Run these from the factory root. On a new machine, let
+`opencode debug config --standalone` finish once before starting parallel
+workers. This initializes OpenCode's local database. Two simultaneous
+first starts can otherwise try to create the same SQLite tables.
+
+The optional smoke test targets Linux and macOS. It starts a loopback
+server with a dummy key and a temporary home. Each test worker uses an
+in-memory database. This setting is confined to the simulated provider
+test. Live runs keep your OpenCode storage and account configuration.
 Two real OpenCode sessions use the Code Mode file API to fix the same bug,
 and two tool-free review sessions return fixture judgments. This tests
 the integration. It cannot measure the quality of a model or its reasoning.

@@ -1,5 +1,5 @@
 const ui = require("@opencode/ui")
-const { canLand } = require("./data")
+const { canLand, summary } = require("./data")
 
 /** @type {UiBoxProps} */
 const row = { w: "full", align: "center", gap: 8 }
@@ -29,6 +29,32 @@ function progress(run) {
         fill: i < stage ? "status-success" : i === stage ? "accent" : "border-base" }),
       ui.text(name, { size: 11, weight: "medium", color: i === stage ? "text-strong" : "text-weak" }),
     ])))
+}
+
+function rounds(state, actions, compact) {
+  const { run, latest } = state
+  if (!latest.previous) return progress(run)
+  const options = [latest.previous, latest].map(item => {
+    const selected = item.round === run.round
+    const historical = item.round !== latest.round
+    return ui.col({
+      key: "round-" + item.round, role: "button", label: "Round " + item.round,
+      onPress: () => actions.round(item.round), focusable: true, selected,
+      grow: 1, w: 0, pad: compact ? 8 : 11, gap: 5, radius: 9,
+      borderWidth: 1, border: selected ? "accent" : "border-base",
+      fill: selected ? "surface-1" : "bg-base", hover: "surface-hover",
+    }, [
+      ui.row({ ...row, gap: 4 }, [
+        ui.text("Round " + item.round, title), ui.spacer(),
+        !compact && ui.text(historical ? "History" : "Current", small),
+      ]),
+      ui.text(summary(item), { ...small, wrap: true }),
+    ])
+  })
+  return ui.col({ w: "full", gap: 6 }, [
+    ui.row({ w: "full", gap: 10 }, options),
+    ui.text("A and B are assigned at random in each round.", { ...small, wrap: true }),
+  ])
 }
 
 function candidate(side, run, selected, actions, compact) {
@@ -123,6 +149,14 @@ function evidence(state, actions) {
 
 function footer(state, actions) {
   const { run, side } = state
+  if (run.round < run.latestRound) {
+    return ui.col({ w: "full", gap: 8 }, [
+      ui.text(run.warning || "Round 1 is read-only. Review the latest round before landing.",
+        { ...body, color: run.warning ? "status-warning" : "text-weak" }),
+      ui.button({ key: "back-to-latest", text: "Return to round 2", variant: "neutral",
+        w: "full", disabled: state.busy, onPress: () => actions.round(2) }),
+    ])
+  }
   if (run.warning) return ui.text(run.warning, { ...body, color: "status-warning" })
   if (run.landed) return ui.text("Landed " + run.landed + " on " + run.branch, title)
   if (!run.round) return ui.text("Run the builders, then check both changes and refresh.", body)
@@ -138,18 +172,25 @@ function footer(state, actions) {
   ])
 }
 
+function runLabel(name, limit) {
+  if (name.length <= limit) return name
+  return name.slice(0, limit - 6) + "…" + name.slice(-5)
+}
+
 function panel(state, width, actions) {
-  const { run, paths } = state
+  const { run, latest, paths } = state
   const compact = width < 410
   const pad = compact ? 12 : 18
+  const name = run?.path.split("/")[1] || ""
+  const sameCommit = run?.sides.A.sha && run.sides.A.sha === run.sides.B.sha
   return ui.col({ w: "full", h: "full", fill: "bg-base" }, [
     ui.row({ ...row, px: pad, py: 12 }, [
       ui.icon("factory", { size: 18, color: "icon-strong" }),
       ui.text("Local runs", title), ui.spacer(),
-      compact ? action("workbench", "arrow-up-right", "Open workbench · npm run dev", actions.workbench)
+      width < 490 ? action("workbench", "arrow-up-right", "Open workbench · npm run dev", actions.workbench)
         : ui.button({ key: "workbench", text: "Workbench", size: "small", icon: "arrow-up-right",
           variant: "ghost", help: "Start npm run dev first", onPress: actions.workbench }),
-      run && ui.button({ key: "runs", text: run.path.split("/")[1], size: "small",
+      run && ui.button({ key: "runs", text: runLabel(name, compact ? 9 : 16), help: name, size: "small",
         variant: "ghost", icon: "chevron-down", maxW: 174,
         onPress: () => actions.change({ picking: !state.picking }) }),
       action("refresh", "refresh", "Refresh runs", () => actions.refresh()),
@@ -157,7 +198,7 @@ function panel(state, width, actions) {
     ui.divider(),
     ui.col({ key: "factory-content", w: "full", grow: 1, minH: 0, scrollY: true, gap: 18, pad }, [
       state.picking && ui.col({ w: "full", gap: 4 }, paths.map(path =>
-        ui.button({ key: path, text: path.split("/")[1], variant: path === run.path ? "neutral" : "ghost",
+        ui.button({ key: path, text: runLabel(path.split("/")[1], compact ? 24 : 40), help: path, variant: path === run.path ? "neutral" : "ghost",
           onPress: () => actions.refresh(path) }))),
       state.error && ui.text(state.error, body),
       !run && (state.busy ? ui.text("Reading local runs…", body) : ui.col({ w: "full", gap: 14 }, [
@@ -169,15 +210,17 @@ function panel(state, width, actions) {
         ui.text("Refresh this panel when the command finishes.", body),
       ])),
       run && ui.col({ w: "full", gap: 8 }, [
-        ui.text(run.title || "Untitled task", { ...title, size: 19, lineHeight: 25, tracking: -0.3 }),
+        ui.text(latest.title || "Untitled task", { ...title, size: 19, lineHeight: 25, tracking: -0.3 }),
         ui.row(row, [
           ui.icon("branch", { size: 14, color: "icon-weak" }),
-          ui.text(run.branch, { ...small, truncate: true, shrink: true }),
-          ui.text(run.base.slice(0, 8), code), ui.spacer(),
-          ui.text(run.round ? "Round " + run.round + " of 2" : "In progress", small),
+          ui.text(latest.branch, { ...small, truncate: true, shrink: true }),
+          ui.text(latest.base.slice(0, 8), code), ui.spacer(),
+          run.round < run.latestRound ? pill("Read-only", "info")
+            : sameCommit ? pill("Same commit", "info")
+            : ui.text(run.round ? "Round " + run.round + " of 2" : "In progress", small),
         ]),
       ]),
-      run && progress(run),
+      run && rounds(state, actions, compact),
       run && run.round > 0 && ui.row({ w: "full", gap: 10 }, ["A", "B"].map(side =>
         candidate(side, run, state.side === side, actions, compact))),
       run && run.round > 0 && evidence(state, actions),
