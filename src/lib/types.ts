@@ -73,6 +73,7 @@ export interface RunSummary {
 
 export interface OpenCodeConfig {
   $schema?: string;
+  plugins?: string[];
   share?: string;
   experimental: {
     full_codemode: boolean;

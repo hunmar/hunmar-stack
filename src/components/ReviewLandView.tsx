@@ -86,9 +86,8 @@ export function ReviewLandView({
           No active factory run yet
         </h2>
         <p className="mt-2 max-w-lg mx-auto text-sm text-slate-600 dark:text-slate-400">
-          Launch an offline demo run using Python standard library and Git. Two isolated builders
-          propose fixes, fresh clones run owner checks, and anonymous patches await your human
-          approval.
+          Start an offline demo in a temporary repository with simulated builders and reviewers.
+          To inspect project runs under <code>.runs/</code>, use <code>/factory</code> in OpenCode Desktop.
         </p>
         <button
           type="button"
@@ -104,7 +103,7 @@ export function ReviewLandView({
   }
 
   const candidate = activeRun.candidates[selectedSide];
-  const baseMatchesHead = activeRun.currentHead === activeRun.base;
+  const baseMatchesHead = activeRun.currentHead === activeRun.base && activeRun.currentBranch === activeRun.branch;
   const gate = evaluateLandingGate({
     candidate,
     reviewerCount: activeRun.reviewerCount,
@@ -117,6 +116,7 @@ export function ReviewLandView({
 
   async function handleSubmitLand(e: React.FormEvent) {
     e.preventDefault();
+    if (!gate.ready || landing) return;
     setLandError(null);
     setSentBackNotice(null);
     setLanding(true);
@@ -141,13 +141,15 @@ export function ReviewLandView({
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-semibold">Temporary demo</span>
+              <span aria-hidden="true">·</span>
               <span>Round {activeRun.round} of 2</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">Base {activeRun.shortBase}</span>
               <span aria-hidden="true">·</span>
               <span>Branch {activeRun.branch}</span>
               <span aria-hidden="true">·</span>
-              <span>{activeRun.reviewerCount} blind reviewers</span>
+              <span>{activeRun.reviewerCount} simulated reviewers</span>
               <span aria-hidden="true">·</span>
               <span>{activeRun.landed ? 'Landed locally (no push)' : 'Awaiting human approval'}</span>
             </div>
@@ -450,7 +452,8 @@ export function ReviewLandView({
                 Human Landing Gate
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Rechecks the exact commit in a fresh clone, fast-forwards locally, and never pushes.
+                Approval rechecks the commit and updates only this temporary demo repository.
+                Use <code>/factory</code> in OpenCode Desktop to inspect project runs.
               </p>
             </div>
             <Lock className="h-4 w-4 text-slate-400 shrink-0" />
@@ -588,7 +591,7 @@ export function ReviewLandView({
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="submit"
-                  disabled={landing || !candidate.passed}
+                  disabled={landing || !gate.ready}
                   className="inline-flex items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <GitMerge className="h-3.5 w-3.5" />
@@ -600,12 +603,12 @@ export function ReviewLandView({
                     setConfirmSha('');
                     setLandError(null);
                     setSentBackNotice(
-                      `Landing halted for Candidate ${selectedSide}. Write feedback to feedback-1.md / feedback-2.md and run round 2, or revisit the task brief.`,
+                      `Approval cleared for Candidate ${selectedSide}. This demo uses simulated builders. No feedback was sent.`,
                     );
                   }}
                   className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Decline / Send Back
+                  Clear approval
                 </button>
               </div>
 

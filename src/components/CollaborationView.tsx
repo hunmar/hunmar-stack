@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy, FileText, GitBranch } from 'lucide-react';
-import { buildHandoffBrief } from '../lib/factoryLogic';
+import { buildHandoffBrief, type HandoffDraft } from '../lib/factoryLogic';
 import type { OverviewData } from '../lib/types';
 
 interface CollaborationViewProps {
@@ -11,7 +11,7 @@ const OWNERSHIP_ROWS = [
   {
     slice: 'Core Factory CLI',
     paths: 'factory/, tests/, examples/queue/',
-    primary: 'Codex / Python stdlib',
+    primary: 'Python stdlib + Git',
     gate: 'python -B -m unittest discover -s tests -v && python -B examples/queue/mutations.py',
   },
   {
@@ -27,16 +27,22 @@ const OWNERSHIP_ROWS = [
     gate: 'python -B scripts/smoke_opencode.py',
   },
   {
-    slice: 'Desktop Plugin & Workbench',
-    paths: 'plugins/hunmar-desktop/, server.ts, src/',
-    primary: 'OpenCode Desktop + Workbench',
-    gate: 'npm run lint && npm run build && npx tsx --test src/lib/factoryLogic.test.ts',
+    slice: 'Native Factory panel',
+    paths: 'plugins/hunmar-desktop/',
+    primary: 'OpenCode Desktop',
+    gate: 'node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs',
+  },
+  {
+    slice: 'Browser workbench',
+    paths: 'server.ts, src/, factory/desktop_bridge.py',
+    primary: 'React + Python bridge',
+    gate: 'npm run lint && npm test && npm run build',
   },
 ];
 
 export function CollaborationView({ overview }: CollaborationViewProps) {
   const [title, setTitle] = useState('Add diff summary line before human landing prompt');
-  const [owner, setOwner] = useState<'codex' | 'opencode-v2' | 'paired-ab'>('paired-ab');
+  const [owner, setOwner] = useState<HandoffDraft['owner']>('paired-ab');
   const [slice, setSlice] = useState('factory/pipeline.py');
   const [goal, setGoal] = useState(
     'Help the human owner verify file count and changed lines before typing the 12-character SHA.',
@@ -86,11 +92,12 @@ export function CollaborationView({ overview }: CollaborationViewProps) {
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-5">
         <div>
           <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-            Repo-Native Collaboration (Codex + OpenCode v2 + Human)
+            Coordinate work across agents
           </h1>
           <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
-            Coordinate multiple coding agents through Git commits, explicit directory ownership,
-            and blind A/B runs—never shared mutable working trees or automated pushes.
+            Check open issues and draft PRs before editing. Give each contributor a separate
+            checkout and agree on shared interfaces in the draft PR. Hand off the tested commit
+            SHA and verification commands. Keep run files private. Only the owner approves a merge.
           </p>
         </div>
 
@@ -100,7 +107,7 @@ export function CollaborationView({ overview }: CollaborationViewProps) {
               <tr className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 text-slate-600 dark:text-slate-400">
                 <th className="py-2.5 px-3 font-medium">Slice</th>
                 <th className="py-2.5 px-3 font-medium">Paths</th>
-                <th className="py-2.5 px-3 font-medium">Primary Lane</th>
+                <th className="py-2.5 px-3 font-medium">Responsibility</th>
                 <th className="py-2.5 px-3 font-medium">Verification Gate</th>
               </tr>
             </thead>
@@ -156,11 +163,12 @@ export function CollaborationView({ overview }: CollaborationViewProps) {
                 </span>
                 <select
                   value={owner}
-                  onChange={(e) => setOwner(e.target.value as 'codex' | 'opencode-v2' | 'paired-ab')}
+                  onChange={(e) => setOwner(e.target.value as HandoffDraft['owner'])}
                   className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 >
                   <option value="paired-ab">Paired Blind A/B (Codex + OpenCode v2)</option>
                   <option value="codex">Codex single slice</option>
+                  <option value="gemini">Gemini single slice</option>
                   <option value="opencode-v2">OpenCode v2 Code Mode slice</option>
                 </select>
               </label>

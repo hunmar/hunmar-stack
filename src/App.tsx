@@ -34,11 +34,11 @@ const NAV_ITEMS: Array<{
   stage: string;
   icon: typeof GitCompareArrows;
 }> = [
-  { id: 'review', label: 'Review & Land', stage: 'Split · Land', icon: GitCompareArrows },
+  { id: 'review', label: 'Review & Land', stage: 'Temporary demo', icon: GitCompareArrows },
   { id: 'decisions', label: 'Decide & Enforce', stage: 'Decide · Enforce', icon: FileCheck2 },
   { id: 'opencode', label: 'OpenCode v2', stage: 'Code Mode · RLM', icon: SlidersHorizontal },
   { id: 'desktop-plugin', label: 'Desktop Plugin', stage: 'GUI Extension', icon: Plug },
-  { id: 'collaboration', label: 'Collaboration', stage: 'Codex + OpenCode', icon: GitFork },
+  { id: 'collaboration', label: 'Collaboration', stage: 'Agent handoff', icon: GitFork },
   { id: 'improve', label: 'Skill Trials', stage: 'Improve', icon: Scale },
 ];
 
@@ -85,6 +85,10 @@ export function App() {
       window.localStorage.setItem('hunmar-theme', 'light');
     }
   }, [dark]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
 
   const refreshRuns = useCallback(async (selectId?: string) => {
     const { runs: list } = await api.listRuns();
@@ -200,7 +204,7 @@ export function App() {
   return (
     <div className="min-h-screen flex overflow-x-clip bg-[#FAFAFA] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-y-auto lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
         <div className="h-14 px-5 flex items-center border-b border-slate-200 dark:border-slate-800">
           <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
             Hunmar Stack

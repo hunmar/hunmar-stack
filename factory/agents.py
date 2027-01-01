@@ -28,8 +28,11 @@ def read_reply(events):
 
 
 def invoke(cwd, role, model, prompt, log):
-    profile = (ROOT / "opencode.json").read_text(encoding="utf-8")
-    env = dict(child_env(), OPENCODE_CONFIG_CONTENT=profile)
+    profile = json.loads((ROOT / "opencode.json").read_text(encoding="utf-8"))
+    # This project-local GUI path has no meaning in the isolated worker directory.
+    if isinstance(profile.get("plugins"), list):
+        profile["plugins"] = [p for p in profile["plugins"] if p != "./plugins/hunmar-desktop"]
+    env = dict(child_env(), OPENCODE_CONFIG_CONTENT=json.dumps(profile))
     argv = ["opencode", "run", "--standalone", "--title", "factory-" + role, "--format", "json",
             "--agent", "factory-" + role, "--model", model]
     with log.open("wb") as out, log.with_suffix(".stderr").open("wb") as err:

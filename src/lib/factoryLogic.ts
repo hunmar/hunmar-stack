@@ -101,8 +101,11 @@ export function evaluateLandingGate(params: {
   if (!params.candidate.passed) {
     blockers.push(`Candidate ${params.candidate.side} failed owner checks. Landing is blocked.`);
   }
-  if (params.reviewerCount < 2) {
-    blockers.push('Two distinct blind reviewer models are required before landing.');
+  const reviews = params.candidate.reviews;
+  const models = new Set(reviews.map((review) => review.model.split('#')[0].trim()));
+  if (params.reviewerCount !== 2 || reviews.length !== 2 || models.size !== 2 || models.has('') ||
+      reviews.some((review) => review.sha !== params.candidate.sha || !review.summary.trim())) {
+    blockers.push('Two distinct blind reviewers must cover this exact commit before landing.');
   }
   if (!params.repoClean) {
     blockers.push('Target checkout is dirty. Commit or stash changes before landing.');
@@ -180,7 +183,7 @@ export function validateBallot(votes: Record<string, 'A' | 'B' | 'tie' | null>):
 
 export interface HandoffDraft {
   title: string;
-  owner: 'codex' | 'opencode-v2' | 'paired-ab';
+  owner: 'codex' | 'gemini' | 'opencode-v2' | 'paired-ab';
   slice: string;
   goal: string;
   evidence: string;
@@ -203,12 +206,12 @@ export function buildHandoffBrief(draft: HandoffDraft): string {
     criteriaLines.push('- Owner-controlled verification suite exits 0 without modifying protected paths.');
   }
 
-  const assignmentNote =
-    draft.owner === 'paired-ab'
-      ? 'Run Codex and OpenCode v2 in independent checkouts on the same base commit and compare anonymous A/B diffs.'
-      : draft.owner === 'codex'
-        ? 'Assigned slice for Codex on a clean checkout. Keep changes minimal and reversible.'
-        : 'Assigned slice for OpenCode v2 (Code Mode + subagent_depth ceiling 10). Narrow failures in REPL before editing.';
+  const assignmentNote = {
+    'paired-ab': 'Run Codex and OpenCode v2 in independent checkouts on the same base commit and compare anonymous A/B diffs.',
+    codex: 'Assign Codex a separate checkout. Keep changes minimal and reversible.',
+    gemini: 'Assign Gemini a separate checkout. Keep changes minimal and reversible.',
+    'opencode-v2': 'Use OpenCode v2 in a separate checkout. Reproduce failures in Code Mode before editing.',
+  }[draft.owner];
 
   return [
     `# ${title}`,
@@ -227,6 +230,7 @@ export function buildHandoffBrief(draft: HandoffDraft): string {
     '## Scope',
     '',
     draft.scope.trim() || 'Preserve existing interfaces and protected paths (.factory/, .github/workflows/).',
+    'Prepare the tested commit SHA and verification results for the draft PR. Leave approval to the owner.',
     '',
     '## Acceptance criteria',
     '',

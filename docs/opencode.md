@@ -37,9 +37,11 @@ Builders can share a model in separate sessions.
 
 ## What runs
 
-[opencode.json](../opencode.json) is passed via `OPENCODE_CONFIG_CONTENT`
-for each `opencode run --standalone` process. This replaces that environment
-variable for that invocation. OpenCode can still load user, project and
+The adapter passes [opencode.json](../opencode.json) via `OPENCODE_CONFIG_CONTENT`
+for each `opencode run --standalone` process. It removes the relative
+`./plugins/hunmar-desktop` entry because separate worker directories lack
+the factory's GUI package. This replaces the environment variable for that
+invocation. OpenCode can still load user, project and
 managed settings. We send the prompt on stdin, set a fixed title to avoid
 a separate title generation call, and capture JSON events and stderr.
 The adapter never passes `--auto`. A permission prompt in a noninteractive

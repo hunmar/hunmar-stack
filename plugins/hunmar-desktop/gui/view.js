@@ -50,7 +50,7 @@ function candidate(side, run, selected, actions, compact) {
       ui.spacer(), status,
     ]),
     ui.row({ ...row, gap: 6 }, [
-      ui.text(item.sha.slice(0, 8) || "—", { ...code, selectable: false, size: 11 }),
+      ui.text(item.sha.slice(0, 12) || "—", { ...code, selectable: false, size: 11 }),
       ui.spacer(),
       ui.text("+" + additions, { size: 12, mono: true, color: "status-success" }),
       ui.text("−" + deletions, { size: 12, mono: true, color: "status-danger" }),
@@ -146,6 +146,9 @@ function panel(state, width, actions) {
     ui.row({ ...row, px: pad, py: 12 }, [
       ui.icon("factory", { size: 18, color: "icon-strong" }),
       ui.text("Local runs", title), ui.spacer(),
+      compact ? action("workbench", "arrow-up-right", "Open workbench · npm run dev", actions.workbench)
+        : ui.button({ key: "workbench", text: "Workbench", size: "small", icon: "arrow-up-right",
+          variant: "ghost", help: "Start npm run dev first", onPress: actions.workbench }),
       run && ui.button({ key: "runs", text: run.path.split("/")[1], size: "small",
         variant: "ghost", icon: "chevron-down", maxW: 174,
         onPress: () => actions.change({ picking: !state.picking }) }),

@@ -1,6 +1,6 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
-const { discover, load, canLand } = require("../.opencode/plugins/hunmar-factory/data.js")
+const { discover, load, canLand } = require("../gui/data.js")
 
 const path = ".runs/task"
 const folder = path + "/round-1/"

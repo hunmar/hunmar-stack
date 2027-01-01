@@ -12,5 +12,7 @@ export default defineConfig({
   },
   server: {
     hmr: false,
+    // Keep Vite's defaults and exclude private CLI run artifacts as well.
+    fs: { deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.runs/**'] },
   },
 });

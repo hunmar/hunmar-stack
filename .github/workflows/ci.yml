@@ -24,8 +24,23 @@ jobs:
         with:
           node-version: '22'
       - name: Verify Desktop evidence handling
-        run: node --test tests/desktop-data.test.js
+        run: node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs
       - name: Exercise the factory and approval gates
         run: python -B -m unittest discover -s tests -v
       - name: Check five deliberate regressions
         run: python -B examples/queue/mutations.py
+  workbench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

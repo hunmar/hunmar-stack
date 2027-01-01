@@ -4,7 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const PYTHON_BIN = process.env.PYTHON_BIN || 'python3';
+const PYTHON_BIN = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
 const PORT = Number(process.env.PORT || 3000);
 
 function runBridge(args: string[], stdinPayload?: unknown): Promise<unknown> {
@@ -55,6 +55,19 @@ function safeParam(value: string): string {
 
 async function createApp() {
   const app = express();
+  // This owner-only UI can write local configuration. Accept local browser requests only.
+  const hosts = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`]);
+  app.use((req, res, next) => {
+    const host = req.headers.host ?? '';
+    const origin = req.headers.origin;
+    if (!hosts.has(host) || (origin && origin !== `http://${host}`)) {
+      res.status(403).json({ error: 'Use the local workbench origin.' });
+      return;
+    }
+    res.setHeader('Content-Security-Policy', "frame-ancestors 'none'");
+    if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
 
   app.get('/api/overview', async (_req, res) => {
@@ -179,8 +192,8 @@ async function createApp() {
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`Hunmar Stack Workbench listening on http://localhost:${PORT}`);
+  app.listen(PORT, '127.0.0.1', () => {
+    console.log(`Hunmar Stack Workbench listening on http://127.0.0.1:${PORT}`);
   });
 }
 

@@ -14,10 +14,11 @@ and the offline queue demo. Candidate letters are randomized at each check.*
 
 1. Install [OpenCode Desktop v2.7.0](https://github.com/anomalyco/opencode/releases/tag/v2.7.0)
    for your platform. The GUI plugin API is experimental. Use a checkout
-   containing [the plugin](../.opencode/plugins/hunmar-factory).
+   containing [the plugin](../plugins/hunmar-desktop/gui).
 2. Open the **hunmar-stack root** as a local project. Start a session.
    If Desktop asks to trust the plugin, review the files before enabling
-   **Hunmar Factory**. It declares no privileged capabilities.
+   **Hunmar Stack Factory**. The project lists it in [opencode.json](../opencode.json).
+   The plugin declares no privileged capabilities.
 3. Open the built-in Terminal at the checkout root and run the following
    command with Python 3.11+ and Git. Choose a fresh name if it already exists.
 
@@ -42,6 +43,10 @@ and the offline queue demo. Candidate letters are randomized at each check.*
    example. Refresh to see the result.
 
 ![Reproduction steps for the failed candidate in light mode](images/factory-findings.png)
+
+The **Workbench** button and `/workbench` open an [optional local web
+app](opencode-desktop.md). Start its server first. Its demo data is separate
+from this panel's runs.
 
 ## Real projects
 
@@ -68,7 +73,7 @@ separate checkout and share the PR and tested Git commit, not the run folder.
 ## If the panel is missing
 
 - Open a session in the correct local workspace. Confirm that
-  `.opencode/plugins/hunmar-factory/plugin.toml` exists in your branch.
+  `plugins/hunmar-desktop/gui/plugin.toml` exists in your branch.
   Reopen Desktop after switching branches and check Settings → Plugins.
 - Confirm the CLI and Desktop use compatible v2 releases. The [native
   contract](https://github.com/anomalyco/opencode/tree/v2.7.0/packages/desktop/plugins)
@@ -79,7 +84,7 @@ separate checkout and share the PR and tested Git commit, not the run folder.
 
 ## Contributor checks
 
-Run `node --test tests/desktop-data.test.js` with Node 22+ for the evidence
-reader. Node is only needed for these development tests. In Desktop, verify
+Run `node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs` with Node 22+ for the evidence
+reader. The native plugin itself does not require Node. In Desktop, verify
 the demo in both themes, switch candidates and confirm that only the passing
 candidate offers a command. Verify that copying alone does not change Git.

@@ -2,16 +2,11 @@
   "name": "opencode-hunmar-desktop",
   "version": "0.1.0",
   "description": "OpenCode Desktop experimental GUI plugin for hunmar-stack human-gated software factory reviews and landings.",
-  "type": "module",
+  "type": "commonjs",
   "exports": {
-    ".": "./src/index.ts",
     "./gui-experimental": "./gui/plugin.toml"
   },
   "files": [
-    "src",
     "gui"
-  ],
-  "peerDependencies": {
-    "@opencode/plugin": ">=2.2.0"
-  }
+  ]
 }

@@ -1,4 +1,5 @@
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,49 @@ class DesktopBridgeTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.runs_root = Path(tmp.name) / "runs"
         self.trials_root = Path(tmp.name) / "trials"
+
+    def test_overview_exposes_native_desktop_sources(self):
+        plugins = desktop_bridge.overview()["plugins"]
+        root = "plugins/hunmar-desktop/gui/"
+        manifest = tomllib.loads(plugins[root + "plugin.toml"])
+        self.assertEqual(manifest["id"], "hunmar-stack-desktop")
+        self.assertEqual(manifest["entry"], "init.js")
+        self.assertEqual(manifest["contract"], "1.23")
+        self.assertFalse({"commands", "panels"} & manifest.keys())
+        entry = plugins[root + manifest["entry"]]
+        self.assertIn("ctx.AddCommand(", entry)
+        self.assertIn("ctx.AddPanel(", entry)
+        self.assertTrue(all(plugins.values()))
+
+    def test_demo_rejects_redirected_target_and_untrusted_builder_before_git(self):
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            run_id = desktop_bridge.create_demo_run()["id"]
+            run = self.runs_root / run_id / "run"
+            state = project.read(run / "run.json")
+            with patch.object(project, "git") as git:
+                project.write(run / "run.json", dict(state, repo=str(self.trials_root)))
+                self.assertEqual(desktop_bridge.list_runs(), [])
+                with self.assertRaisesRegex(ValueError, "disposable demo"):
+                    desktop_bridge.land_run(run_id, "A", "", [])
+                project.write(run / "run.json", state)
+                path = run / "round-1" / "candidates.json"
+                entries = project.read(path)
+                entries["A"]["builder"] = "1/../../project"
+                project.write(path, entries)
+                with self.assertRaisesRegex(ValueError, "Invalid demo candidate"):
+                    desktop_bridge.land_run(run_id, "A", "", [])
+                git.assert_not_called()
+
+    def test_workbench_refuses_linked_storage(self):
+        self.trials_root.mkdir(mode=0o700)
+        try:
+            self.runs_root.symlink_to(self.trials_root, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Directory symlinks unavailable: {exc}")
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            with self.assertRaisesRegex(ValueError, "private directory"):
+                desktop_bridge.create_demo_run()
+        self.assertEqual(list(self.trials_root.iterdir()), [])
 
     def test_demo_stays_blind_and_enforces_human_sha_gate(self):
         with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):

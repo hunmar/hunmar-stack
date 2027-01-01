@@ -30,7 +30,9 @@ function makeCandidate(overrides: Partial<CandidateSnapshot> = {}): CandidateSna
     passed: true,
     patch: SAMPLE_PATCH,
     log: 'OK',
-    reviews: [],
+    reviews: ['fixture/one', 'fixture/two'].map((model) => ({
+      model, sha: 'abcdef1234567890abcdef1234567890abcdef12', summary: 'Checked', bugs: [],
+    })),
     bugs: [],
     ...overrides,
   };
@@ -106,6 +108,19 @@ test('evaluateLandingGate enforces fail-closed checks, bug dismissals, and exact
   assert.match(failedChecks.blockers[0], /failed owner checks/);
 });
 
+test('stale or duplicate reviews block demo approval even with the right SHA', () => {
+  const candidate = makeCandidate();
+  const gate = () => evaluateLandingGate({
+    candidate, reviewerCount: 2, repoClean: true, baseMatchesHead: true,
+    alreadyLanded: false, dismissedReasons: [], typedSha: candidate.shortSha,
+  });
+  candidate.reviews[1].sha = '0'.repeat(40);
+  assert.equal(gate().ready, false);
+  candidate.reviews[1].sha = candidate.sha;
+  candidate.reviews[1].model = candidate.reviews[0].model + '#high';
+  assert.equal(gate().ready, false);
+});
+
 test('describeRlmDepth distinguishes default, balanced, and deep RLM ceilings', () => {
   assert.equal(describeRlmDepth(2).tier, 'conservative');
   assert.equal(describeRlmDepth(5).tier, 'balanced');
@@ -139,4 +154,6 @@ test('buildHandoffBrief includes required Acceptance criteria section for factor
   assert.match(brief, /## Acceptance criteria/);
   assert.match(brief, /Prints exact file count/);
   assert.match(brief, /anonymous A\/B diffs/);
+  assert.match(brief, /tested commit SHA/);
+  assert.match(brief, /Leave approval to the owner/);
 });

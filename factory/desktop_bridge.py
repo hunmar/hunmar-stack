@@ -32,8 +32,9 @@ ALLOWED_DECISION_FILES = {
 PLUGIN_FILES = (
     "plugins/hunmar-desktop/package.json",
     "plugins/hunmar-desktop/gui/plugin.toml",
-    "plugins/hunmar-desktop/gui/init.ts",
-    "plugins/hunmar-desktop/src/index.ts",
+    "plugins/hunmar-desktop/gui/init.js",
+    "plugins/hunmar-desktop/gui/data.js",
+    "plugins/hunmar-desktop/gui/view.js",
 )
 
 DOC_FILES = (
@@ -55,7 +56,53 @@ def _safe_id(raw: str) -> str:
     return cleaned
 
 
+def _private_root(path: Path) -> Path:
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    stat = path.stat()
+    if path.is_symlink() or (
+        os.name == "posix" and (stat.st_uid != os.getuid() or stat.st_mode & 0o077)
+    ):
+        raise ValueError("Workbench storage must be a private directory")
+    return path.resolve()
+
+
+def _local(path: Path) -> Path:
+    if path.resolve() != path:
+        raise ValueError("Workbench paths must not use links")
+    return path
+
+
+def _write_json(path: Path, data) -> None:
+    _local(path.with_suffix(".tmp"))
+    project.write(_local(path), data)
+
+
+def _demo_context(run_id: str):
+    # Only the disposable queue project beside this run can be a web target.
+    # Never use an arbitrary checkout supplied by run.json or a linked worktree.
+    job = _private_root(RUNS_ROOT) / _safe_id(run_id)
+    run = job / "run"
+    repo = job / "project"
+    state = project.read(_local(run / "run.json"))
+    if (state["repo"] != str(repo) or state["branch"] != "main"
+            or not _local(repo / ".git").is_dir()):
+        raise ValueError("Web review is restricted to the disposable demo project")
+    folder = run / "round-1"
+    if (run / "round-2").exists():
+        raise ValueError("The web demo supports only its original round")
+    entries = project.read(_local(folder / "candidates.json"))
+    for side in pipeline.SIDES:
+        entry = entries[side]
+        if (str(entry["builder"]) not in ("1", "2") or entry["branch"] != "factory-1"
+                or not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", entry["sha"])):
+            raise ValueError("Invalid demo candidate")
+    for path in (folder / "reviews.json", folder / "final.log", run / "landed.json"):
+        _local(path)
+    return run, repo, state, folder, entries
+
+
 def _read_text_if_exists(path: Path) -> str:
+    _local(path)
     if not path.exists():
         return ""
     return path.read_text(encoding="utf-8", errors="replace")
@@ -82,14 +129,7 @@ def overview() -> dict:
 
 
 def _snapshot_run(run_id: str) -> dict:
-    job_dir = RUNS_ROOT / _safe_id(run_id)
-    run_dir = job_dir / "run"
-    if not (run_dir / "run.json").exists():
-        raise FileNotFoundError(f"Run {run_id} not found")
-    state = project.read(run_dir / "run.json")
-    repo = Path(state["repo"])
-    folder, entries = pipeline.current(run_dir)
-    round_num = 2 if folder.name == "round-2" else 1
+    run_dir, repo, state, folder, entries = _demo_context(run_id)
     brief = _read_text_if_exists(run_dir / "brief.md")
     reviews_path = folder / "reviews.json"
     reviews = project.read(reviews_path) if reviews_path.exists() else []
@@ -127,7 +167,7 @@ def _snapshot_run(run_id: str) -> dict:
             "side": side,
             "sha": entry["sha"],
             "shortSha": entry["sha"][:12],
-            "passed": bool(entry["passed"]),
+            "passed": entry["passed"] is True,
             "patch": _read_text_if_exists(folder / f"{side}.patch"),
             "log": _read_text_if_exists(folder / f"{side}.log"),
             "reviews": side_reviews,
@@ -147,22 +187,20 @@ def _snapshot_run(run_id: str) -> dict:
         "currentHead": current_head,
         "currentBranch": current_branch,
         "repoClean": repo_clean,
-        "round": round_num,
+        "round": 1,
         "brief": brief,
         "candidates": candidates,
         "reviewerCount": len(reviews),
         "landed": landed,
         "finalLog": final_log,
-        "createdAt": int(job_dir.stat().st_mtime * 1000),
+        "createdAt": int(run_dir.parent.stat().st_mtime * 1000),
     }
 
 
 def list_runs() -> list[dict]:
-    if not RUNS_ROOT.exists():
-        return []
     items = []
-    for child in sorted(RUNS_ROOT.iterdir(), key=lambda p: p.stat().st_mtime, reverse=True):
-        if child.is_dir() and (child / "run" / "run.json").exists():
+    for child in _private_root(RUNS_ROOT).iterdir():
+        if not child.is_symlink() and child.is_dir():
             try:
                 snap = _snapshot_run(child.name)
                 items.append({
@@ -177,7 +215,7 @@ def list_runs() -> list[dict]:
                 })
             except Exception:
                 continue
-    return items
+    return sorted(items, key=lambda item: item["createdAt"], reverse=True)
 
 
 def _capture_os_stdout(fn):
@@ -196,12 +234,11 @@ def _capture_os_stdout(fn):
 
 
 def create_demo_run(label: str | None = None) -> dict:
-    RUNS_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = time.strftime("%Y%m%d-%H%M%S")
     suffix = os.urandom(3).hex()
     prefix = re.sub(r"[^a-zA-Z0-9_-]", "", label or "queue")[:20] or "queue"
     run_id = f"{prefix}-{stamp}-{suffix}"
-    target = RUNS_ROOT / run_id
+    target = _private_root(RUNS_ROOT) / run_id
     cli_output = _capture_os_stdout(lambda: demo.demo(target))
     snapshot = _snapshot_run(run_id)
     snapshot["cliOutput"] = cli_output
@@ -211,14 +248,13 @@ def create_demo_run(label: str | None = None) -> dict:
 def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[str]) -> dict:
     if side not in pipeline.SIDES:
         raise ValueError("Candidate side must be A or B")
-    job_dir = RUNS_ROOT / _safe_id(run_id)
-    run_dir = job_dir / "run"
-    state = project.read(run_dir / "run.json")
-    repo, base = Path(state["repo"]), state["base"]
-    folder, entries = pipeline.current(run_dir)
+    run_dir, repo, state, folder, entries = _demo_context(run_id)
+    base = state["base"]
     entry = entries[side]
     sha = entry["sha"]
     source = run_dir / f"builder-{entry['builder']}"
+    if not _local(source / ".git").is_dir():
+        raise ValueError("Expected a disposable demo builder")
 
     if (run_dir / "landed.json").exists():
         raise ValueError("This run has already been landed.")
@@ -229,7 +265,7 @@ def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[s
     if project.git(source, "show", "-s", "--format=%P", sha) != base:
         raise ValueError("Expected a direct child of the approved base")
     patch = project.git_bytes(source, "diff", "--no-ext-diff", "--no-textconv", "--binary", base, sha)
-    if (folder / f"{side}.patch").read_bytes() != patch:
+    if _local(folder / f"{side}.patch").read_bytes() != patch:
         raise ValueError("Review patch changed")
 
     buf = io.StringIO()
@@ -243,11 +279,11 @@ def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[s
             raise ValueError("Finding unresolved. Provide why it failed to reproduce or send back to builder.")
         dismissed.append({"bug": bug, "reason": reason})
 
-    if not pipeline.test_commit(source, entry["branch"], sha, project.checks(repo, base), folder / "final.log"):
-        raise ValueError("Final recheck failed. No landing.")
-
     if (confirm_sha or "").strip() != sha[:12]:
         raise ValueError(f"Approval declined. Type the exact 12-character commit SHA ({sha[:12]}).")
+
+    if not pipeline.test_commit(source, entry["branch"], sha, project.checks(repo, base), folder / "final.log"):
+        raise ValueError("Final recheck failed. No landing.")
 
     project.git(repo, "fetch", "--no-tags", "--no-write-fetch-head", str(source), sha)
     if project.clean_base(repo) != (base, state["branch"]) or pipeline.current(run_dir) != (folder, entries):
@@ -255,7 +291,7 @@ def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[s
     project.git(repo, "merge", "--ff-only", "--no-squash", "--no-overwrite-ignore", sha)
     if project.git(repo, "rev-parse", "HEAD") != sha:
         raise ValueError("Unexpected HEAD after fast-forward. Inspect the checkout.")
-    project.write(run_dir / "landed.json", dict(base=base, sha=sha, side=side, dismissed=dismissed))
+    _write_json(run_dir / "landed.json", dict(base=base, sha=sha, side=side, dismissed=dismissed))
     return _snapshot_run(run_id)
 
 
@@ -303,14 +339,14 @@ def verify_factory() -> dict:
 
     return {
         "unit": {
-            "passed": unit_proc.returncode == 0,
+            "passed": unit_proc.returncode == 0 and bool(unit_tests),
             "durationMs": unit_ms,
             "count": len(unit_tests),
             "tests": unit_tests,
             "output": (unit_proc.stdout + "\n" + unit_proc.stderr).strip(),
         },
         "mutations": {
-            "passed": mut_proc.returncode == 0,
+            "passed": mut_proc.returncode == 0 and bool(mutations) and all(m["caught"] for m in mutations),
             "durationMs": mut_ms,
             "caught": sum(1 for m in mutations if m["caught"]),
             "total": len(mutations),
@@ -329,9 +365,9 @@ def save_decision(filename: str, content: str) -> dict:
     if filename == "checks.json":
         parsed = json.loads(content)
         project.validate(parsed)
-        project.write(project.ROOT / ".factory" / filename, parsed)
+        _write_json(project.ROOT / ".factory" / filename, parsed)
     else:
-        target = project.ROOT / ".factory" / filename
+        target = _local(project.ROOT / ".factory" / filename)
         target.write_text(content.rstrip() + "\n", encoding="utf-8")
     return overview()
 
@@ -348,14 +384,13 @@ def save_opencode(config: dict) -> dict:
     agents_cfg = config.get("agents")
     if not isinstance(agents_cfg, dict) or "factory-builder" not in agents_cfg or "factory-reviewer" not in agents_cfg:
         raise ValueError("opencode.json must keep factory-builder and factory-reviewer profiles")
-    project.write(project.ROOT / "opencode.json", config)
+    _write_json(project.ROOT / "opencode.json", config)
     return overview()
 
 
 def prepare_trial(current_skill: str, candidate_skill: str, tasks: list[dict]) -> dict:
-    TRIALS_ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     trial_id = f"trial-{time.strftime('%Y%m%d-%H%M%S')}-{os.urandom(3).hex()}"
-    trial_dir = TRIALS_ROOT / trial_id
+    trial_dir = _private_root(TRIALS_ROOT) / trial_id
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         curr_path = tmp_path / "current.md"
@@ -392,10 +427,10 @@ def prepare_trial(current_skill: str, candidate_skill: str, tasks: list[dict]) -
 
 
 def score_trial(trial_id: str, votes: dict) -> dict:
-    trial_dir = TRIALS_ROOT / _safe_id(trial_id)
-    if not (trial_dir / "key.json").exists():
+    trial_dir = _private_root(TRIALS_ROOT) / _safe_id(trial_id)
+    if not _local(trial_dir / "key.json").exists():
         raise FileNotFoundError(f"Trial {trial_id} not found")
-    project.write(trial_dir / "votes.json", votes)
+    _write_json(trial_dir / "votes.json", votes)
     ns = argparse.Namespace(run=trial_dir)
     buf = io.StringIO()
     with redirect_stdout(buf):
