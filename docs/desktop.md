@@ -48,6 +48,32 @@ The **Workbench** button and `/workbench` open an [optional local web
 app](opencode-desktop.md). Start its server first. Its demo data is separate
 from this panel's runs.
 
+## Compare a repair
+
+After a second check, refresh the panel. The two round cards show how many
+candidates passed and how many findings the reviewers reported. Two reviewers
+can describe the same bug, so the count includes each report. **A and B are
+reshuffled on every check.** Comparing A with A does not identify a builder.
+
+![Current results and the two rounds of a queue repair](images/rounds.png)
+
+Select **Round 1** to reopen the earlier patch, logs and reproduction steps.
+This view is read-only. Use **Return to round 2** to inspect the current
+commits. If both candidates have the same full commit ID, the panel shows
+**Same commit**. Reviewers still need to cover both sides.
+
+![Read-only review of the earlier failure](images/history.png)
+
+*These examples use a scripted conversation and a disposable, repaired
+queue demo in Desktop 2.7.0 on Linux. The demo branch has not advanced.*
+
+The copied command includes `--expect-round` and `--expect-sha` with the full
+commit ID. These options travel together. A command copied before a repair
+stops if the round changes, even if a commit ID stays the same. A changed
+commit within a round also stops the command. Refresh and inspect the latest
+files before copying a new command. Existing CLI commands without these
+options still target the latest round and require interactive confirmation.
+
 ## Real projects
 
 Follow [the CLI setup](../README.md#run-a-real-task), keeping the target
@@ -64,7 +90,7 @@ python -m factory review .runs/resize "$REVIEWER_1" "$REVIEWER_2"
 ```
 
 The panel reads `.runs/NAME/run.json` or `.runs/NAME/run/run.json` plus
-the latest round and landing receipt. Names must begin with a letter or
+both available rounds and the landing receipt. Names must begin with a letter or
 digit and use only ASCII letters, digits, dots, dashes and underscores.
 Existing runs outside the workspace remain CLI-only. Never commit a run,
 including one used for a cross-agent review. Each contributor should use a

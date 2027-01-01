@@ -1,5 +1,5 @@
 const plugin = require("@opencode/plugin")
-const { discover, load, canLand } = require("./data")
+const { discover, load, landingCommand } = require("./data")
 const { panel } = require("./view")
 
 module.exports = plugin.defineWindow(ctx => {
@@ -9,8 +9,11 @@ module.exports = plugin.defineWindow(ctx => {
   const changed = ctx.CreateSignal()
   const state = {
     directory: "", paths: [], run: null, side: "A", tab: "Changes",
-    busy: false, error: "", copied: "", picking: false,
+    busy: false, error: "", copied: "", picking: false, history: false,
   }
+  const displayed = () => state.history && state.run?.previous ? state.run.previous : state.run
+  const defaultSide = run => run?.landed || (run?.sides.B.passed && !run.sides.A.passed ? "B" : "A")
+
   let generation = 0
   let pendingPath = ""
   let timeout
@@ -44,7 +47,8 @@ module.exports = plugin.defineWindow(ctx => {
         const run = current ? await load(workspace, current) : null
         if (ticket !== generation) return
         if (previous?.path !== run?.path || previous?.round !== run?.round) {
-          state.side = run?.landed || (run?.sides.B.passed && !run.sides.A.passed ? "B" : "A")
+          state.history = false
+          state.side = defaultSide(run)
           state.tab = "Changes"
         }
         update({ run, paths, busy: false })
@@ -84,18 +88,26 @@ module.exports = plugin.defineWindow(ctx => {
         return require("@opencode/ui").text("Select Factory to load this workspace.")
       }
       return view.Memo("factory", [changed.Version(), props.width, props.sessionId, view.dark].join("/"), () =>
-        panel(state, props.width, {
+        panel({ ...state, run: displayed(), latest: state.run }, props.width, {
           workbench,
           change: fields => update({ copied: "", ...fields }),
           refresh: path => refresh(props.directory, path),
+          round: number => {
+            const latest = state.run
+            if (state.busy || !latest?.previous || displayed().round === number) return
+            const history = number === 1
+            // A and B are shuffled on each check. Never follow a letter across rounds.
+            const side = history ? (latest.previous.sides.B.passed === false ? "B" : "A") : defaultSide(latest)
+            update({ history, side, copied: "" })
+          },
           demo: () => copy("python -m factory demo .runs/queue-demo"),
           land: () => {
-            if (!state.busy && canLand(state.run, state.side)) {
-              copy("python -m factory land " + state.run.path + " " + state.side)
-            }
+            const command = landingCommand(displayed(), state.side)
+            if (command && !state.busy) copy(command)
           },
           open: ext => {
-            const run = state.run
+            const run = displayed()
+            if (!run?.round || state.busy) return
             const file = ext === "reviews" ? "reviews.json" : state.side + "." + ext
             workspace.OpenFile(props.sessionId, run.path + "/round-" + run.round + "/" + file)
           },
