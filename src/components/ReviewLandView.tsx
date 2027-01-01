@@ -11,8 +11,13 @@ import {
   Terminal,
   XCircle,
 } from 'lucide-react';
-import { evaluateLandingGate, summarizeCodeModeTrace } from '../lib/factoryLogic';
-import type { RunSnapshot, RunSummary, WorkbenchView } from '../lib/types';
+import {
+  evaluateLandingGate,
+  filterCodeModeTrace,
+  summarizeCodeModeTrace,
+  summarizePatchStats,
+} from '../lib/factoryLogic';
+import type { CodeModeTraceEvent, RunSnapshot, RunSummary, WorkbenchView } from '../lib/types';
 import { DiffViewer } from './DiffViewer';
 import { PipelineStepper } from './PipelineStepper';
 
@@ -61,6 +66,8 @@ export function ReviewLandView({
   const [repairFeedback, setRepairFeedback] = useState('');
   const [repairing, setRepairing] = useState(false);
   const [repairError, setRepairError] = useState<string | null>(null);
+  const [traceKind, setTraceKind] = useState<'all' | CodeModeTraceEvent['kind']>('all');
+  const [traceMinDepth, setTraceMinDepth] = useState<number>(0);
 
   useEffect(() => {
     setConfirmSha('');
@@ -158,6 +165,11 @@ export function ReviewLandView({
 
   const traceEvents = activeRun.codeModeTrace ?? [];
   const traceSummary = summarizeCodeModeTrace(traceEvents, depthCeiling);
+  const filteredTraceEvents = filterCodeModeTrace(traceEvents, {
+    minDepth: traceMinDepth,
+    kind: traceKind,
+  });
+  const patchStats = summarizePatchStats(candidate.patch);
 
   return (
     <div className="space-y-6">
@@ -418,27 +430,76 @@ export function ReviewLandView({
               </div>
             </div>
 
-            <ol className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
-              {traceEvents.map((ev) => (
-                <li key={ev.id} className="py-4 space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <span className="font-medium text-slate-900 dark:text-slate-100">
-                      <span className="font-mono text-slate-400 mr-2 tabular-nums">
-                        {String(ev.step).padStart(2, '0')}
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200 dark:border-slate-800">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(
+                  [
+                    ['all', 'All events'],
+                    ['codemode_repl', 'REPL'],
+                    ['subagent_call', 'Subagent'],
+                    ['codemode_edit', 'Checks'],
+                    ['blind_review', 'Review'],
+                  ] as const
+                ).map(([kind, label]) => (
+                  <button
+                    key={kind}
+                    type="button"
+                    onClick={() => setTraceKind(kind)}
+                    aria-pressed={traceKind === kind}
+                    className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                      traceKind === kind
+                        ? 'border-[#1E3A8A] dark:border-blue-500 bg-[#1E3A8A] text-white'
+                        : 'border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-3 text-xs">
+                <label className="inline-flex items-center gap-1.5 text-slate-600 dark:text-slate-400 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={traceMinDepth >= 1}
+                    onChange={(e) => setTraceMinDepth(e.target.checked ? 1 : 0)}
+                    className="rounded border-slate-300 dark:border-slate-700 text-[#1E3A8A] focus:ring-[#1E3A8A]"
+                  />
+                  <span>Subagent depth ≥ 1 only</span>
+                </label>
+                <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                  {filteredTraceEvents.length}/{traceEvents.length} shown
+                </span>
+              </div>
+            </div>
+
+            {filteredTraceEvents.length === 0 ? (
+              <div className="py-6 text-center text-xs text-slate-500 dark:text-slate-400 border-t border-slate-200 dark:border-slate-800">
+                No trace events match the selected filter.
+              </div>
+            ) : (
+              <ol className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+                {filteredTraceEvents.map((ev) => (
+                  <li key={ev.id} className="py-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                      <span className="font-medium text-slate-900 dark:text-slate-100">
+                        <span className="font-mono text-slate-400 mr-2 tabular-nums">
+                          {String(ev.step).padStart(2, '0')}
+                        </span>
+                        {ev.title}
                       </span>
-                      {ev.title}
-                    </span>
-                    <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
-                      {ev.kind} · depth {ev.depth}/{depthCeiling}
-                    </span>
-                  </div>
-                  <pre className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-300 overflow-x-auto">
-                    {ev.snippet}
-                  </pre>
-                  <div className="text-xs text-slate-600 dark:text-slate-400">{ev.outcome}</div>
-                </li>
-              ))}
-            </ol>
+                      <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                        {ev.kind} · depth {ev.depth}/{depthCeiling}
+                      </span>
+                    </div>
+                    <pre className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-300 overflow-x-auto">
+                      {ev.snippet}
+                    </pre>
+                    <div className="text-xs text-slate-600 dark:text-slate-400">{ev.outcome}</div>
+                  </li>
+                ))}
+              </ol>
+            )}
           </div>
         )}
 
@@ -588,6 +649,16 @@ export function ReviewLandView({
                     }
                   >
                     {candidate.passed ? 'Passed' : 'Failed (Blocked)'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800/70 gap-3">
+                  <span className="text-slate-600 dark:text-slate-400 shrink-0">Diff summary</span>
+                  <span className="font-mono text-slate-800 dark:text-slate-200 text-right truncate">
+                    {patchStats.fileCount} file{patchStats.fileCount === 1 ? '' : 's'} ·{' '}
+                    <span className="text-emerald-700 dark:text-emerald-400">+{patchStats.additions}</span>{' '}
+                    /{' '}
+                    <span className="text-rose-700 dark:text-rose-400">-{patchStats.deletions}</span>
+                    {patchStats.files.length > 0 ? ` (${patchStats.files[0]}${patchStats.files.length > 1 ? ` +${patchStats.files.length - 1}` : ''})` : ''}
                   </span>
                 </div>
                 <div className="flex items-center justify-between py-1 border-b border-slate-100 dark:border-slate-800/70">

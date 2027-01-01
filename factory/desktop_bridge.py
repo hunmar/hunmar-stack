@@ -10,6 +10,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -116,6 +117,41 @@ def _read_text_if_exists(path: Path) -> str:
     return path.read_text(encoding="utf-8", errors="replace")
 
 
+def _git_environment_status(root: Path) -> dict:
+    """Inspect local Git/remote/gh readiness without mutating repository state."""
+    is_git = False
+    branch = ""
+    head = ""
+    remote_url = ""
+    try:
+        is_git = project.git(root, "rev-parse", "--is-inside-work-tree") == "true"
+    except ValueError:
+        is_git = False
+
+    if is_git:
+        try:
+            branch = project.git(root, "symbolic-ref", "--short", "HEAD")
+        except ValueError:
+            branch = ""
+        try:
+            head = project.git(root, "rev-parse", "--short=12", "HEAD")
+        except ValueError:
+            head = ""
+        try:
+            remote_url = project.git(root, "remote", "get-url", "origin")
+        except ValueError:
+            remote_url = ""
+
+    return {
+        "isGitRepo": is_git,
+        "branch": branch,
+        "head": head,
+        "hasRemote": bool(remote_url),
+        "remoteUrl": remote_url,
+        "ghInstalled": shutil.which("gh") is not None,
+    }
+
+
 def overview() -> dict:
     root = project.ROOT
     decisions = {}
@@ -133,6 +169,7 @@ def overview() -> dict:
         "plugins": plugins,
         "docs": docs,
         "runsRoot": str(RUNS_ROOT),
+        "gitStatus": _git_environment_status(root),
     }
 
 

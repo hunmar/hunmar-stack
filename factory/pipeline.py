@@ -180,6 +180,9 @@ def land(run, side):
     bugs = opinions(folder, entries, side)
     if not test_commit(source, entry["branch"], sha, checks(repo, base), folder / "final.log"):
         raise ValueError("Final recheck failed. No landing.")
+    stat = git(source, "diff", "--no-ext-diff", "--shortstat", base, sha)
+    if stat:
+        print(f"Diff summary: {stat}")
     dismissed = confirm(sha, bugs)
     git(repo, "fetch", "--no-tags", "--no-write-fetch-head", str(source), sha)
     if clean_base(repo) != (base, state["branch"]) or current(run) != (folder, entries):

@@ -195,6 +195,10 @@ class DesktopBridgeTests(unittest.TestCase):
         ):
             self.assertIn(rel, docs)
             self.assertTrue(docs[rel].strip(), f"Expected non-empty content for {rel}")
+        git_status = ov.get("gitStatus")
+        self.assertIsInstance(git_status, dict)
+        for key in ("isGitRepo", "hasRemote", "ghInstalled"):
+            self.assertIsInstance(git_status[key], bool)
 
 
 if __name__ == "__main__":

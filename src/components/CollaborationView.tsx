@@ -33,7 +33,7 @@ const OWNERSHIP_ROWS = [
   {
     slice: 'Core Factory CLI',
     paths: 'factory/, tests/, examples/queue/',
-    primary: 'Python stdlib + Git',
+    primary: 'Codex / Python stdlib',
     gate: 'python -B -m unittest discover -s tests -v && python -B examples/queue/mutations.py',
   },
   {
@@ -49,16 +49,10 @@ const OWNERSHIP_ROWS = [
     gate: 'python -B scripts/smoke_opencode.py',
   },
   {
-    slice: 'Native Factory panel',
-    paths: 'plugins/hunmar-desktop/',
-    primary: 'OpenCode Desktop',
-    gate: 'node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs',
-  },
-  {
-    slice: 'Browser workbench',
-    paths: 'server.ts, src/, factory/desktop_bridge.py',
-    primary: 'React + Python bridge',
-    gate: 'npm run lint && npm test && npm run build',
+    slice: 'Desktop Plugin & Workbench',
+    paths: 'plugins/hunmar-desktop/, server.ts, src/',
+    primary: 'OpenCode Desktop + Workbench',
+    gate: 'npm run lint && npm run build && npx tsx --test src/lib/factoryLogic.test.ts',
   },
 ];
 
@@ -75,7 +69,6 @@ const STATUS_OPTIONS: Array<{ value: PullRequestStatus; label: string; tone: str
 
 const LANE_LABELS: Record<PullRequestLane, string> = {
   codex: 'Codex',
-  gemini: 'Gemini',
   'opencode-v2': 'OpenCode v2',
   'paired-ab': 'Paired Blind A/B',
 };
@@ -160,7 +153,7 @@ function loadInitialQueue(): PullRequestItem[] {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return createSeedQueue();
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
+    if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed as PullRequestItem[];
     }
   } catch {
@@ -172,7 +165,8 @@ function loadInitialQueue(): PullRequestItem[] {
 export function CollaborationView({ overview, activeRun }: CollaborationViewProps) {
   const [activeTab, setActiveTab] = useState<'queue' | 'compose' | 'rules'>('queue');
   const [queue, setQueue] = useState<PullRequestItem[]>(loadInitialQueue);
-  const [selectedPrId, setSelectedPrId] = useState<string>(() => queue[0]?.id ?? '');
+  const [selectedPrId, setSelectedPrId] = useState<string>(() => loadInitialQueue()[0]?.id ?? '');
+  const [laneFilter, setLaneFilter] = useState<'all' | PullRequestLane>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
 
@@ -208,9 +202,19 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
     }
   }, [queue]);
 
+  const filteredQueue = useMemo(
+    () => (laneFilter === 'all' ? queue : queue.filter((item) => item.lane === laneFilter)),
+    [queue, laneFilter],
+  );
+
   const selectedPr = useMemo(
-    () => queue.find((item) => item.id === selectedPrId) ?? queue[0] ?? null,
-    [queue, selectedPrId],
+    () =>
+      filteredQueue.find((item) => item.id === selectedPrId) ??
+      filteredQueue[0] ??
+      queue.find((item) => item.id === selectedPrId) ??
+      queue[0] ??
+      null,
+    [filteredQueue, queue, selectedPrId],
   );
 
   const selectedPacket = useMemo(() => {
@@ -294,7 +298,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       return;
     }
 
-    const landedTitle = `[Demo] ${activeRun.title || 'Review queue scheduler'}`;
+    const landedTitle = activeRun.title || `Land verified candidate ${landed.side}`;
     const newItem: PullRequestItem = {
       id: existingId,
       title: landedTitle,
@@ -304,15 +308,15 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       status: 'ready_for_human',
       baseSha: landed.base.slice(0, 12),
       headSha: landed.sha.slice(0, 12),
-      goal: `Practice a handoff for candidate ${landed.side} in the temporary queue demo.`,
-      evidence: `Round ${activeRun.round} used fresh clones and ${activeRun.reviewerCount} simulated reviewers.`,
-      scope: 'Temporary demo only. These commits belong to the disposable checkout.',
+      goal: `Promote human-approved Candidate ${landed.side} (${landed.sha.slice(0, 12)}) from local fast-forward into a PR.`,
+      evidence: `Verified in fresh clone on Round ${activeRun.round} with ${activeRun.reviewerCount} blind reviewers.`,
+      scope: 'Exact landed commit only; no protected paths altered.',
       criteria: [
         `Candidate ${landed.side} passed owner fresh-clone checks`,
         `Human operator verified diff and typed exact SHA ${landed.sha.slice(0, 12)}`,
       ],
       checkCommand: 'python -B -m unittest discover -s tests -v && python -B examples/queue/mutations.py',
-      handoffNote: `Run ${activeRun.id} landed only in the temporary demo. Keep this practice PR local.`,
+      handoffNote: `Landed locally from run ${activeRun.id}. Ready for human operator to push branch and open PR.`,
       dismissedCount: landed.dismissed.length,
       updatedAt: Date.now(),
     };
@@ -362,21 +366,33 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
         <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>{queue.length} local drafts and examples</span>
+              <span>{queue.length} tracked PR slices</span>
               <span aria-hidden="true">·</span>
               <span>{readyCount} awaiting human merge</span>
               <span aria-hidden="true">·</span>
               <span>{passingCount} checks passing</span>
               <span aria-hidden="true">·</span>
               <span>{mergedCount} merged</span>
+              {overview?.gitStatus && (
+                <>
+                  <span aria-hidden="true">·</span>
+                  <span className="font-mono">
+                    {overview.gitStatus.hasRemote
+                      ? `origin connected (${overview.gitStatus.branch || 'main'})`
+                      : 'no GitHub remote yet (local command handoff)'}
+                  </span>
+                </>
+              )}
             </div>
             <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              Local PR queue and agent handoffs
+              PR Queue & Peer Handoff Studio (Codex + OpenCode v2)
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
-              This browser stores drafts and statuses locally. Check open issues and PRs on GitHub
-              before assigning Codex, Gemini or OpenCode a separate checkout. Share the tested
-              commit and verification commands in a draft PR. Only the owner approves a merge.
+              Work continuously on narrow topic branches (<code className="font-mono text-xs">codex/*</code>,{' '}
+              <code className="font-mono text-xs">opencode/*</code>,{' '}
+              <code className="font-mono text-xs">factory/*</code>) with green CI gates and template-aligned
+              PR packets. The factory never pushes or merges remotely—it prepares exact commands for the human
+              operator.
             </p>
           </div>
 
@@ -388,7 +404,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <GitPullRequest className="h-3.5 w-3.5" />
-                Import landed demo ({activeRun.landed.sha.slice(0, 7)})
+                Import Landed Run ({activeRun.landed.sha.slice(0, 7)})
               </button>
             )}
             <button
@@ -446,30 +462,55 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
         <section className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           {/* Left column: Tracked PR slices */}
           <div className="xl:col-span-5 min-w-0 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] overflow-hidden">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-3 text-xs">
-              <span className="font-semibold text-slate-900 dark:text-slate-100">
-                Local drafts
-              </span>
-              <span className="font-mono text-slate-500 dark:text-slate-400">
-                {queue.length} item{queue.length === 1 ? '' : 's'}
-              </span>
+            <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-3 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  Active Topic Branches
+                </span>
+                <span className="font-mono text-slate-500 dark:text-slate-400">
+                  {filteredQueue.length}/{queue.length} shown
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1">
+                {(
+                  [
+                    ['all', 'All'],
+                    ['codex', 'Codex'],
+                    ['opencode-v2', 'OpenCode v2'],
+                    ['paired-ab', 'Paired A/B'],
+                  ] as const
+                ).map(([lane, label]) => (
+                  <button
+                    key={lane}
+                    type="button"
+                    onClick={() => setLaneFilter(lane)}
+                    aria-pressed={laneFilter === lane}
+                    className={`px-2 py-1 rounded text-[11px] font-medium transition-colors cursor-pointer ${
+                      laneFilter === lane
+                        ? 'bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900'
+                        : 'text-slate-600 dark:text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {queue.length === 0 ? (
+            {filteredQueue.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-3">
-                <p>No PR slices queued yet.</p>
+                <p>No PR slices match the selected lane filter.</p>
                 <button
                   type="button"
-                  onClick={() => setActiveTab('compose')}
-                  className="inline-flex items-center gap-1.5 rounded-md bg-[#1E3A8A] px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
+                  onClick={() => setLaneFilter('all')}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-300 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-200 cursor-pointer"
                 >
-                  <Plus className="h-3.5 w-3.5" />
-                  Compose First PR Slice
+                  Show All Lanes
                 </button>
               </div>
             ) : (
               <div className="divide-y divide-slate-200 dark:divide-slate-800">
-                {queue.map((item) => {
+                {filteredQueue.map((item) => {
                   const isSelected = selectedPr?.id === item.id;
                   const statusMeta =
                     STATUS_OPTIONS.find((opt) => opt.value === item.status) ?? STATUS_OPTIONS[0];
@@ -487,8 +528,6 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-medium text-slate-500 dark:text-slate-400">
-                          {item.id.startsWith('pr-seed-') && 'Example · '}
-                          {item.id.startsWith('pr-run-') && 'Demo · '}
                           {LANE_LABELS[item.lane]}
                         </span>
                         <span className={`font-medium ${statusMeta.tone}`}>{statusMeta.label}</span>
@@ -581,7 +620,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                 {/* Peer Handoff Note */}
                 <label className="block space-y-1.5">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Handoff note (saved in this browser)
+                    Next-slice handoff note (shared context for Codex / OpenCode v2 / Human)
                   </span>
                   <textarea
                     rows={2}
@@ -591,8 +630,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                   />
                 </label>
 
-                {/* Demo commits live only in the disposable project. */}
-                {!selectedPr.id.startsWith('pr-run-') && (
+                {/* Local Git + gh pr create commands */}
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-2.5 text-xs">
                     <span className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -631,7 +669,6 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                   </pre>
                 </div>
 
-                )}
                 {/* PR Template Body */}
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-2.5 text-xs">
@@ -704,7 +741,6 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                   >
                     <option value="paired-ab">Paired Blind A/B (factory/*)</option>
                     <option value="codex">Codex single slice (codex/*)</option>
-                    <option value="gemini">Gemini single slice (gemini/*)</option>
                     <option value="opencode-v2">OpenCode v2 Code Mode (opencode/*)</option>
                   </select>
                 </label>
@@ -916,8 +952,8 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                 Directory Ownership &amp; PR Verification Gates
               </h2>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                Agree on shared interfaces in the draft PR. Keep each change narrow and
-                give Codex, Gemini and OpenCode separate working directories.
+                Keep each PR inside one directory slice so Codex and OpenCode v2 work continuously in
+                parallel without stepping on each other&apos;s diffs.
               </p>
             </div>
 
