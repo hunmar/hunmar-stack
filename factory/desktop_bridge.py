@@ -16,6 +16,7 @@ import sys
 import tempfile
 import time
 from contextlib import redirect_stdout
+from functools import wraps
 from pathlib import Path
 
 from . import demo, improve, pipeline, project
@@ -81,12 +82,29 @@ def _write_json(path: Path, data) -> None:
     project.write(_local(path), data)
 
 
+def _demo_run(run_id: str) -> Path:
+    return _private_root(RUNS_ROOT) / _safe_id(run_id) / "run"
+
+
+def _web_action(action):
+    """Share the CLI lock. Leave managed demos and pending decisions to the CLI."""
+    @wraps(action)
+    def locked(run_id, *args, **kwargs):
+        run = _demo_run(run_id)
+        _local(run / ".writer.lock")
+        with project.writer(run):
+            markers = ("flow.json", "round-1/request.json", "round-2/request.json")
+            if any(_local(run / marker).exists() for marker in markers):
+                raise ValueError("This demo is managed by the CLI. Continue there.")
+            return action(run_id, *args, **kwargs)
+    return locked
+
+
 def _demo_context(run_id: str):
     # Only the disposable queue project beside this run can be a web target.
     # Never use an arbitrary checkout supplied by run.json or a linked worktree.
-    job = _private_root(RUNS_ROOT) / _safe_id(run_id)
-    run = job / "run"
-    repo = job / "project"
+    run = _demo_run(run_id)
+    repo = run.parent / "project"
     state = project.read(_local(run / "run.json"))
     if (Path(state["repo"]) != repo or state["branch"] != "main"
             or not _local(repo / ".git").is_dir()):
@@ -343,6 +361,7 @@ def create_demo_run(label: str | None = None) -> dict:
     return snapshot
 
 
+@_web_action
 def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[str],
              expected_round: int = 1) -> dict:
     if side not in pipeline.SIDES:
@@ -354,8 +373,6 @@ def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[s
     entry = entries[side]
     sha = entry["sha"]
     source = run_dir / f"builder-{entry['builder']}"
-    if (run_dir / "landed.json").exists():
-        raise ValueError("This run has already been landed.")
     if entry["passed"] is not True:
         raise ValueError("Failed checks. Landing blocked.")
     if project.clean_base(repo) != (base, state["branch"]):
@@ -393,6 +410,7 @@ def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[s
     return _snapshot_run(run_id)
 
 
+@_web_action
 def repair_round2(run_id: str, side: str, feedback: str) -> dict:
     """Record operator feedback for a candidate and run a deterministic Round 2
     repair + fresh-clone recheck + blind review on a disposable demo run.
@@ -403,8 +421,6 @@ def repair_round2(run_id: str, side: str, feedback: str) -> dict:
     if not note:
         raise ValueError("Provide concrete reproduction feedback before requesting Round 2.")
     run_dir, repo, state, folder, entries = _demo_context(run_id)
-    if (run_dir / "landed.json").exists():
-        raise ValueError("Cannot start Round 2 after a candidate has landed.")
     if folder.name == "round-2":
         raise ValueError("Two rounds exhausted. Review the evidence or start a new run.")
     if project.clean_base(repo) != (state["base"], state["branch"]):

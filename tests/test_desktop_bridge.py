@@ -75,6 +75,39 @@ class DesktopBridgeTests(unittest.TestCase):
                 desktop_bridge.create_demo_run()
         self.assertEqual(list(self.trials_root.iterdir()), [])
 
+    def test_web_actions_cannot_take_over_cli_work_or_reopen_an_aborted_run(self):
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            snap = desktop_bridge.create_demo_run()
+            run_id = snap["id"]
+            run = self.runs_root / run_id / "run"
+            folder, entries = pipeline.current(run)
+            winner = next(side for side, entry in entries.items() if entry["passed"])
+            loser = "B" if winner == "A" else "A"
+
+            def blocked(message):
+                with self.assertRaisesRegex(ValueError, message):
+                    desktop_bridge.land_run(run_id, winner, "", [])
+                with self.assertRaisesRegex(ValueError, message):
+                    desktop_bridge.repair_round2(run_id, loser, "Web repair")
+
+            with project.writer(run):
+                blocked("Another factory action")
+            project.write(run / "flow.json", dict(phase="gate", round=1, error=None))
+            blocked("CLI")
+            (run / "flow.json").unlink()
+            with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="CLI feedback"):
+                pipeline.request_changes(run, loser, expect_round=1, expect_sha=entries[loser]["sha"])
+            blocked("CLI")
+            with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="ABORT"):
+                pipeline.abort(run)
+            blocked("aborted")
+            feedback = run / f"feedback-{entries[loser]['builder']}.md"
+            self.assertEqual(feedback.read_text(encoding="utf-8").strip(), "CLI feedback")
+            self.assertTrue((folder / "request.json").is_file())
+            self.assertFalse((run / "round-2").exists())
+            self.assertFalse((run / "landed.json").exists())
+            self.assertEqual(desktop_bridge._snapshot_run(run_id)["currentHead"], snap["base"])
+
     def test_reviewer_spacing_and_variants_cannot_supply_a_second_review(self):
         with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
             snap = desktop_bridge.create_demo_run()
@@ -121,7 +154,7 @@ class DesktopBridgeTests(unittest.TestCase):
             self.assertEqual(landed_snap["landed"]["side"], winner)
             self.assertEqual(landed_snap["currentHead"], landed_snap["candidates"][winner]["sha"])
             self.assertIn("builder", landed_snap["candidates"][winner])
-            with self.assertRaisesRegex(ValueError, "after a candidate has landed"):
+            with self.assertRaisesRegex(ValueError, "already been landed"):
                 desktop_bridge.repair_round2(snap["id"], loser, "Recheck")
 
             # Second landing attempt must fail closed
