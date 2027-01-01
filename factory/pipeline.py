@@ -263,6 +263,8 @@ def request_changes(run, side, *, expect_round, expect_sha):
     if not reason:
         raise ValueError("Request cancelled")
     _gate(run, folder)
+    if current(run) != (folder, entries):
+        raise ValueError("Candidates changed during feedback. Refresh the review.")
     feedback = run / f"feedback-{entry['builder']}.md"
     temp = feedback.with_suffix(".tmp")
     temp.write_text(reason + "\n", encoding="utf-8")
@@ -298,13 +300,27 @@ def land(run, side, *, expect_round=None, expect_sha=None):
     patch = _verified_patch(folder, side, source, base, sha)
     print(f"Target: {repo} on {state['branch']}\n{base} -> {sha}")
     print(patch.decode(errors="replace").replace("\x1b", r"\x1b").replace("\r", r"\r"))
+    reviews = (folder / "reviews.json").read_bytes()
     bugs = opinions(folder, entries, side)
+    proposal = folder / "proposal.json"
+    if (run / "flow.json").exists():
+        saved = read(proposal)
+        expected = dict(sha=sha, findings=len(bugs), **_diff_summary(source, base, sha))
+        if (saved["base"] != base or folder.name != f"round-{saved['round']}"
+                or saved["candidates"][side] != expected):
+            raise ValueError("Stale proposal. Advance and review the latest evidence.")
+    else:
+        saved = None
     if not test_commit(source, entry["branch"], sha, checks(repo, base), folder / "final.log"):
         raise ValueError("Final recheck failed. No landing.")
     stat = git(source, "diff", "--no-ext-diff", "--shortstat", base, sha)
     if stat:
         print(f"Diff summary: {stat}")
     dismissed = confirm(sha, bugs)
+    if (read(run / "run.json") != state or (folder / "reviews.json").read_bytes() != reviews
+            or (folder / f"{side}.patch").read_bytes() != patch
+            or (saved is not None and read(proposal) != saved)):
+        raise ValueError("Evidence changed during approval. Refresh and review again.")
     git(repo, "fetch", "--no-tags", "--no-write-fetch-head", str(source), sha)
     if clean_base(repo) != (base, state["branch"]) or current(run) != (folder, entries):
         raise ValueError("Target or round changed during approval")

@@ -7,7 +7,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from .project import ROOT, active, child_env, read, write
+from .project import ROOT, active, child_env, git, read, write
 
 
 def pair(fn, items):
@@ -89,8 +89,15 @@ def build(run, models, *, builders=(1, 2), resume=False):
         inputs = _inputs(model, message)
         if resume and done.exists() and read(done) == inputs:
             return
-        invoke(run / f"builder-{n}", "builder", model, message, log)
+        source = run / f"builder-{n}"
+        invoke(source, "builder", model, message, log)
         if resume:
+            # A model can return text without editing anything. Only checkpoint
+            # a real change, so the next explicit advance can retry that worker.
+            git(source, "add", "-A")
+            base = read(run / "run.json")["base"]
+            if not git(source, "diff", "--cached", "--name-only", base):
+                raise ValueError(f"No change from builder {n}. Inspect its reply before resuming.")
             write(done, inputs)
 
     pair(worker, ((n, model) for n, model in enumerate(models, 1) if n in builders))

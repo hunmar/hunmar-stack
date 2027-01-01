@@ -101,6 +101,39 @@ class EvidenceTest(unittest.TestCase):
         self.assertIn("exit 0", owner)
         self.assertRegex(whitespace, r"exit [1-9]")
 
+    def test_changed_feedback_target_cannot_be_saved(self):
+        def change_target(_):
+            entry = self.entries[self.winner]
+            entry["builder"] = 3 - entry["builder"]
+            project.write(self.folder / "candidates.json", self.entries)
+            return "Reproduce the boundary"
+
+        with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", side_effect=change_target):
+            with self.assertRaisesRegex(ValueError, "changed during feedback"):
+                pipeline.request_changes(self.run, self.winner, expect_round=1,
+                                         expect_sha=self.entries[self.winner]["sha"])
+        self.assertFalse((self.folder / "request.json").exists())
+        self.assertFalse(list(self.run.glob("feedback-*.md")))
+
+    def test_managed_landing_requires_current_proposal_and_unchanged_reviews(self):
+        project.write(self.run / "flow.json", dict(round=1, phase="gate", error=None))
+        path = self.folder / "proposal.json"
+        proposal = project.read(path)
+        proposal["candidates"][self.winner]["files"] += 1
+        project.write(path, proposal)
+        with self.assertRaisesRegex(ValueError, "Stale proposal"):
+            pipeline.land(self.run, self.winner)
+        pipeline.propose(self.run)
+
+        def change_reviews(*args):
+            project.write(self.folder / "reviews.json", [])
+            return []
+
+        with patch.object(pipeline, "confirm", side_effect=change_reviews):
+            with self.assertRaisesRegex(ValueError, "Evidence changed"):
+                pipeline.land(self.run, self.winner)
+        self.assertFalse((self.run / "landed.json").exists())
+
     def test_proposal_matches_reviewed_diff_and_rejects_changed_patch(self):
         proposal = pipeline.propose(self.run)
         self.assertEqual(proposal, project.read(self.folder / "proposal.json"))

@@ -85,6 +85,21 @@ class FlowTest(unittest.TestCase):
         self.assertEqual(len(self.calls), 8)
         self.assertEqual(project.git(self.repo, "rev-parse", "HEAD"), self.base)
 
+    def test_no_op_builder_is_retried_on_explicit_advance(self):
+        def no_edit(cwd, role, model, prompt, log):
+            if role == "builder" and model == MODELS[1]:
+                return "I need more context."
+            return self.simulate(cwd, role, model, prompt, log)
+
+        with patch.object(agents, "invoke", side_effect=no_edit), self.assertRaisesRegex(ValueError, "No change"):
+            flow.advance(self.run, MODELS)
+        self.assertEqual(self.status()["phase"], "building")
+        self.assertFalse((self.run / "round-1").exists())
+        self.calls.clear()
+        flow.advance(self.run)
+        self.assertEqual([model for role, model, _ in self.calls if role == "builder"], [MODELS[1]])
+        self.assertEqual(self.status()["phase"], "gate")
+
     def test_resume_only_interrupted_workers(self):
         self.fail_once = {("builder", MODELS[1]), ("reviewer", MODELS[2])}
         for phase, supplied in [("building", MODELS), ("reviewing", None)]:
