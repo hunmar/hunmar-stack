@@ -5,7 +5,7 @@ check their work in separate Git clones, and ask two different models to
 review anonymous patches. The owner picks a passing commit and approves it
 at the terminal. The factory never pushes.
 
-[Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Skill experiments](docs/improve.md)
+[Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Desktop plugin](docs/opencode-desktop.md) · [Repo collaboration](docs/collaboration.md) · [Skill experiments](docs/improve.md)
 
 ## Try it in a minute
 

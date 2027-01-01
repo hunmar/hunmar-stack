@@ -1,0 +1,5 @@
+{
+  "name": "Hunmar Stack — Software Factory Workbench",
+  "description": "Human-gated local software factory and OpenCode Desktop plugin workbench for parallel OpenCode v2 Code Mode builds, blind patch reviews, and SHA-verified local landings.",
+  "requestFramePermissions": []
+}

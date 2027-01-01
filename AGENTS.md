@@ -8,3 +8,12 @@ For OpenCode changes use the local mock integration test too.
 Only the human operator may approve a landing. Never supply the confirmation
 on the operator's behalf. Keep provider keys, generated patches, model logs,
 and run directories out of Git. Work with disposable fixtures in tests.
+
+## Multi-agent collaboration (Codex + OpenCode v2)
+
+Keep `factory/`, `tests/`, and `examples/queue/` pure Python standard library +
+Git. Keep OpenCode Desktop plugin code in `plugins/hunmar-desktop/` and the
+optional visual workbench in `server.ts` and `src/`, talking to the CLI only
+through `factory/desktop_bridge.py`. See `docs/collaboration.md` and
+`docs/opencode-desktop.md` for handoff contracts and verification gates.
+
