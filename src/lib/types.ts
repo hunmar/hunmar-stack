@@ -209,6 +209,7 @@ export interface PullRequestItem {
   branch: string;
   lane: PullRequestLane;
   slice: string;
+  paths?: string[];
   status: PullRequestStatus;
   baseSha?: string;
   headSha?: string;

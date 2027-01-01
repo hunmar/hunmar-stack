@@ -183,10 +183,23 @@ export function validateBallot(votes: Record<string, 'A' | 'B' | 'tie' | null>):
   };
 }
 
+// Refuse to overwrite another tab's newer queue, including an empty one.
+export function saveDraftQueue(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  key: string,
+  expected: string | null,
+  next: string,
+): boolean {
+  if (storage.getItem(key) !== expected) return false;
+  storage.setItem(key, next);
+  return true;
+}
+
 export interface HandoffDraft {
   title: string;
   owner: PullRequestLane;
   slice: string;
+  paths?: string[];
   goal: string;
   evidence: string;
   scope: string;
@@ -449,7 +462,8 @@ export function buildPullRequestPacket(
   // POSIX shell examples. Keep checks in the PR body for separate inspection.
   const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
   const safeTitle = quote(prTitle);
-  const paths = slice.split(',').map((part) => part.trim()).filter(Boolean).map(quote);
+  // Legacy drafts and seed examples stored a comma-delimited slice only.
+  const paths = (draft.paths ?? slice.split(',')).map((part) => part.trim()).filter(Boolean).map(quote);
   const gitCommands = [
     `git switch -c ${branch}`,
     '# Implement the change and run the checks in the PR body.',

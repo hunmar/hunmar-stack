@@ -106,10 +106,18 @@ def validate_review(report, entries):
                 raise ValueError("A finding requires steps, expected and actual")
 
 
+def reviewer_id(model):
+    # Match Desktop and the workbench. A reasoning variant is not another reviewer.
+    identity = model.partition("#")[0].strip() if isinstance(model, str) else ""
+    if not identity:
+        raise ValueError("Missing reviewer model")
+    return identity
+
+
 def review(run, models):
     folder, entries = current(run)
     prompt = (folder / "packet.md").read_text(encoding="utf-8")
-    if len({m.partition("#")[0] for m in models}) != 2:
+    if len(models) != 2 or len({reviewer_id(m) for m in models}) != 2:
         raise ValueError("Use two distinct reviewer models")
 
     def judge(item):
@@ -133,9 +141,7 @@ def opinions(folder, entries, side):
     bugs = []
     for item in reports:
         model = item["model"]
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError("Missing model")
-        models.add(model.partition("#")[0])
+        models.add(reviewer_id(model))
         validate_review(item["report"], entries)
         result = item["report"][side]
         print(json.dumps([model, result["summary"]]))
