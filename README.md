@@ -7,6 +7,8 @@ at the terminal. The factory never pushes.
 
 [Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Desktop plugin](docs/desktop.md) · [Local workbench](docs/opencode-desktop.md) · [Repo collaboration](docs/collaboration.md) · [Skill experiments](docs/improve.md)
 
+[Long-running goal for Codex and OpenCode](docs/goal.md)
+
 ## OpenCode Desktop
 
 Open this checkout in Desktop v2.7.0. Run
@@ -18,7 +20,7 @@ The panel works without Node. For side-by-side practice reviews, settings,
 skill trials and team handoffs, start the [optional workbench](docs/opencode-desktop.md)
 with `npm ci` and `npm run dev`, then use `/workbench` in Desktop.
 
-[Desktop setup and screenshots](docs/desktop.md) · [Working with Gemini and Codex](CONTRIBUTING.md)
+[Desktop setup and screenshots](docs/desktop.md) · [Working with Codex and OpenCode](CONTRIBUTING.md)
 
 ![Factory panel with the example queue fix](docs/images/factory-changes.png)
 

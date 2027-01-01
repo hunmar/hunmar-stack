@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from factory import desktop_bridge, project
+from factory import desktop_bridge, pipeline, project
 
 
 class DesktopBridgeTests(unittest.TestCase):
@@ -14,6 +14,19 @@ class DesktopBridgeTests(unittest.TestCase):
         root = Path(tmp.name).resolve()  # macOS /private aliases and Windows short paths
         self.runs_root = root / "runs"
         self.trials_root = root / "trials"
+
+    def test_workbench_reports_origin_without_its_url(self):
+        root = self.runs_root
+        root.mkdir()
+        project.git(root, "init", "-b", "main")
+        project.git(root, "remote", "add", "upstream", "https://example.invalid/source")
+        status = desktop_bridge._git_environment_status
+        self.assertFalse(status(root)["hasRemote"])
+        project.git(root, "remote", "add", "origin", "https://example.invalid/private-path")
+        report = status(root)
+        self.assertTrue(report["hasRemote"])
+        self.assertNotIn("remoteUrl", report)
+        self.assertNotIn("private-path", str(report))
 
     def test_overview_exposes_native_desktop_sources(self):
         plugins = desktop_bridge.overview()["plugins"]
@@ -61,6 +74,25 @@ class DesktopBridgeTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "private directory"):
                 desktop_bridge.create_demo_run()
         self.assertEqual(list(self.trials_root.iterdir()), [])
+
+    def test_reviewer_spacing_and_variants_cannot_supply_a_second_review(self):
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            snap = desktop_bridge.create_demo_run()
+            run = self.runs_root / snap["id"] / "run"
+            with patch("factory.agents.invoke") as invoke, self.assertRaisesRegex(ValueError, "distinct"):
+                pipeline.review(run, ["local/model#fast", " local/model #slow "])
+            invoke.assert_not_called()
+
+            # The bridge must revalidate stored reviews even if a browser skips its own gate.
+            path = run / "round-1" / "reviews.json"
+            reports = project.read(path)
+            side = next(k for k, entry in snap["candidates"].items() if entry["passed"])
+            for alias in ["  fixture/boundary  ", "fixture/boundary #fast", " #only-variant"]:
+                reports[1]["model"] = alias
+                project.write(path, reports)
+                with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, "reviewer model"):
+                    desktop_bridge.land_run(snap["id"], side, snap["candidates"][side]["shortSha"], [])
+            self.assertEqual(desktop_bridge._snapshot_run(snap["id"])["currentHead"], snap["base"])
 
     def test_demo_stays_blind_and_enforces_human_sha_gate(self):
         with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
