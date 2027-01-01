@@ -7,6 +7,10 @@ builder an observable goal, keep acceptance checks under the owner's control,
 and test the exact change that will land. Add parallel agents when the extra
 review catches enough defects to justify its cost.
 
+[Our synthesis](synthesis.md) connects Tan’s playbooks to the decision
+between a single change and competing implementations. The [self-hosted
+run](proof.md) shows the cost and limits of the paired workflow.
+
 ## What the primary sources support
 
 - [Tan's engineering checklist](https://x.com/poteto/status/2130046873268334977)

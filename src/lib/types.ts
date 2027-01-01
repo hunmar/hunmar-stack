@@ -85,6 +85,7 @@ export interface RunSummary {
 
 export interface OpenCodeConfig {
   $schema?: string;
+  plugins?: string[];
   share?: string;
   experimental: {
     full_codemode: boolean;
@@ -123,7 +124,6 @@ export interface GitEnvironmentStatus {
   branch: string;
   head: string;
   hasRemote: boolean;
-  remoteUrl: string;
   ghInstalled: boolean;
 }
 
@@ -209,6 +209,7 @@ export interface PullRequestItem {
   branch: string;
   lane: PullRequestLane;
   slice: string;
+  paths?: string[];
   status: PullRequestStatus;
   baseSha?: string;
   headSha?: string;
@@ -221,5 +222,3 @@ export interface PullRequestItem {
   dismissedCount?: number;
   updatedAt: number;
 }
-
-

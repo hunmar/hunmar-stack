@@ -12,6 +12,8 @@ import {
 import {
   buildHandoffBrief,
   buildPullRequestPacket,
+  readDraftQueue,
+  saveDraftQueue,
   slugifyBranchName,
 } from '../lib/factoryLogic';
 import type {
@@ -33,14 +35,14 @@ const OWNERSHIP_ROWS = [
   {
     slice: 'Core Factory CLI',
     paths: 'factory/, tests/, examples/queue/',
-    primary: 'Codex / Python stdlib',
+    primary: 'Python stdlib + Git',
     gate: 'python -B -m unittest discover -s tests -v && python -B examples/queue/mutations.py',
   },
   {
     slice: 'Owner Decisions',
     paths: '.factory/*.md, .factory/checks.json',
     primary: 'Human Owner only',
-    gate: 'Protected via CODEOWNERS and factory check protected-path guard',
+    gate: 'Protected by factory checks. GitHub review rules require separate setup.',
   },
   {
     slice: 'OpenCode v2 Profile',
@@ -49,10 +51,16 @@ const OWNERSHIP_ROWS = [
     gate: 'python -B scripts/smoke_opencode.py',
   },
   {
-    slice: 'Desktop Plugin & Workbench',
-    paths: 'plugins/hunmar-desktop/, server.ts, src/',
-    primary: 'OpenCode Desktop + Workbench',
-    gate: 'npm run lint && npm run build && npx tsx --test src/lib/factoryLogic.test.ts',
+    slice: 'Native Factory panel',
+    paths: 'plugins/hunmar-desktop/',
+    primary: 'OpenCode Desktop',
+    gate: 'node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs',
+  },
+  {
+    slice: 'Browser workbench',
+    paths: 'server.ts, src/, factory/desktop_bridge.py',
+    primary: 'React + Python bridge',
+    gate: 'npm run lint && npm test && npm run build',
   },
 ];
 
@@ -147,25 +155,18 @@ function createSeedQueue(): PullRequestItem[] {
   ];
 }
 
-function loadInitialQueue(): PullRequestItem[] {
-  if (typeof window === 'undefined') return createSeedQueue();
+function loadInitialQueue() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedQueue();
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed as PullRequestItem[];
-    }
+    return readDraftQueue(window.localStorage.getItem(STORAGE_KEY), createSeedQueue);
   } catch {
-    // Fall back to seed items on corrupted local storage
+    return readDraftQueue(null, createSeedQueue);
   }
-  return createSeedQueue();
 }
 
 export function CollaborationView({ overview, activeRun }: CollaborationViewProps) {
   const [activeTab, setActiveTab] = useState<'queue' | 'compose' | 'rules'>('queue');
-  const [queue, setQueue] = useState<PullRequestItem[]>(loadInitialQueue);
-  const [selectedPrId, setSelectedPrId] = useState<string>(() => loadInitialQueue()[0]?.id ?? '');
+  const [{ raw, items: queue, damaged }, setQueue] = useState(loadInitialQueue);
+  const [selectedPrId, setSelectedPrId] = useState<string>(() => queue[0]?.id ?? '');
   const [laneFilter, setLaneFilter] = useState<'all' | PullRequestLane>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [importNotice, setImportNotice] = useState<string | null>(null);
@@ -195,26 +196,42 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
   const [selectedRuleFile, setSelectedRuleFile] = useState<string>(REPO_RULE_FILES[0]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(queue));
-    } catch {
-      // Ignore storage quota errors
+    function syncQueue(event: StorageEvent) {
+      if (event.key === STORAGE_KEY || event.key === null) setQueue(loadInitialQueue());
     }
-  }, [queue]);
+    window.addEventListener('storage', syncQueue);
+    return () => window.removeEventListener('storage', syncQueue);
+  }, []);
 
+  function updateQueue(items: PullRequestItem[]) {
+    const next = JSON.stringify(items);
+    try {
+      if (!saveDraftQueue(window.localStorage, STORAGE_KEY, raw, next, damaged)) {
+        setQueue(loadInitialQueue());
+        setImportNotice('Another tab changed the queue. Review the updated drafts and retry your edit.');
+        return false;
+      }
+    } catch {
+      setImportNotice('Could not save the queue in this browser.');
+      return false;
+    }
+    setQueue({ raw: next, items, damaged: false });
+    return true;
+  }
+
+  // Preserve old drafts in storage without generating commands for retired lanes.
+  const activeQueue = useMemo(
+    () => queue.filter((item) => item && Object.hasOwn(LANE_LABELS, item.lane)),
+    [queue],
+  );
   const filteredQueue = useMemo(
-    () => (laneFilter === 'all' ? queue : queue.filter((item) => item.lane === laneFilter)),
-    [queue, laneFilter],
+    () => laneFilter === 'all' ? activeQueue : activeQueue.filter((item) => item.lane === laneFilter),
+    [activeQueue, laneFilter],
   );
 
   const selectedPr = useMemo(
-    () =>
-      filteredQueue.find((item) => item.id === selectedPrId) ??
-      filteredQueue[0] ??
-      queue.find((item) => item.id === selectedPrId) ??
-      queue[0] ??
-      null,
-    [filteredQueue, queue, selectedPrId],
+    () => filteredQueue.find((item) => item.id === selectedPrId) ?? filteredQueue[0] ?? null,
+    [filteredQueue, selectedPrId],
   );
 
   const selectedPacket = useMemo(() => {
@@ -224,6 +241,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
         title: selectedPr.title,
         owner: selectedPr.lane,
         slice: selectedPr.slice,
+        paths: selectedPr.paths,
         goal: selectedPr.goal,
         evidence: selectedPr.evidence,
         scope: selectedPr.scope,
@@ -239,16 +257,20 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
   }, [selectedPr]);
 
   const composerDraft = useMemo(
-    () => ({
-      title,
-      owner,
-      slice,
-      goal,
-      evidence,
-      scope,
-      criteria: criteriaText.split('\n'),
-      checkCommand,
-    }),
+    () => {
+      const paths = (slice.trim() || 'factory/').split('\n').map((path) => path.trim()).filter(Boolean);
+      return {
+        title,
+        owner,
+        slice: paths.join(', '),
+        paths,
+        goal,
+        evidence,
+        scope,
+        criteria: criteriaText.split('\n'),
+        checkCommand,
+      };
+    },
     [title, owner, slice, goal, evidence, scope, criteriaText, checkCommand],
   );
 
@@ -266,29 +288,27 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
   }
 
   function handleUpdateStatus(id: string, status: PullRequestStatus) {
-    setQueue((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status, updatedAt: Date.now() } : item)),
+    updateQueue(
+      queue.map((item) => (item?.id === id ? { ...item, status, updatedAt: Date.now() } : item)),
     );
   }
 
   function handleUpdateHandoffNote(id: string, handoffNote: string) {
-    setQueue((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, handoffNote, updatedAt: Date.now() } : item)),
+    updateQueue(
+      queue.map((item) => (item?.id === id ? { ...item, handoffNote, updatedAt: Date.now() } : item)),
     );
   }
 
   function handleDeletePr(id: string) {
-    setQueue((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      if (selectedPrId === id) {
-        setSelectedPrId(next[0]?.id ?? '');
-      }
-      return next;
-    });
+    if (updateQueue(queue.filter((item) => item?.id !== id)) && selectedPrId === id) {
+      setSelectedPrId('');
+    }
   }
 
   function handleImportLandedRun() {
     if (!activeRun?.landed) return;
+    setLaneFilter('all');
+    setActiveTab('queue');
     const landed = activeRun.landed;
     const existingId = `pr-run-${activeRun.id}`;
     const alreadyExists = queue.some((item) => item.id === existingId);
@@ -298,7 +318,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       return;
     }
 
-    const landedTitle = activeRun.title || `Land verified candidate ${landed.side}`;
+    const landedTitle = `[Demo] ${activeRun.title || 'Review queue scheduler'}`;
     const newItem: PullRequestItem = {
       id: existingId,
       title: landedTitle,
@@ -308,20 +328,20 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       status: 'ready_for_human',
       baseSha: landed.base.slice(0, 12),
       headSha: landed.sha.slice(0, 12),
-      goal: `Promote human-approved Candidate ${landed.side} (${landed.sha.slice(0, 12)}) from local fast-forward into a PR.`,
-      evidence: `Verified in fresh clone on Round ${activeRun.round} with ${activeRun.reviewerCount} blind reviewers.`,
-      scope: 'Exact landed commit only; no protected paths altered.',
+      goal: `Practice a handoff for candidate ${landed.side} in the temporary queue demo.`,
+      evidence: `Round ${activeRun.round} used fresh clones and ${activeRun.reviewerCount} simulated reviewers.`,
+      scope: 'Temporary demo only. These commits belong to the disposable checkout.',
       criteria: [
         `Candidate ${landed.side} passed owner fresh-clone checks`,
         `Human operator verified diff and typed exact SHA ${landed.sha.slice(0, 12)}`,
       ],
       checkCommand: 'python -B -m unittest discover -s tests -v && python -B examples/queue/mutations.py',
-      handoffNote: `Landed locally from run ${activeRun.id}. Ready for human operator to push branch and open PR.`,
+      handoffNote: `Run ${activeRun.id} landed only in the temporary demo. Keep this practice PR local.`,
       dismissedCount: landed.dismissed.length,
       updatedAt: Date.now(),
     };
 
-    setQueue((prev) => [newItem, ...prev]);
+    if (!updateQueue([newItem, ...queue])) return;
     setSelectedPrId(newItem.id);
     setImportNotice(`Imported landed run ${activeRun.id} (${landed.sha.slice(0, 12)}) into the PR queue.`);
   }
@@ -334,7 +354,8 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       title: cleanTitle,
       branch: slugifyBranchName(cleanTitle, owner),
       lane: owner,
-      slice: slice.trim() || 'factory/',
+      slice: composerDraft.slice,
+      paths: composerDraft.paths,
       status: 'draft',
       goal: goal.trim() || 'Deliver a reliable, reversible change verified by owner checks.',
       evidence: evidence.trim() || 'Reproduced baseline behavior locally before editing.',
@@ -349,15 +370,16 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       handoffNote: 'Queued from Compose Brief & PR. Verify owner checks locally before opening PR.',
       updatedAt: Date.now(),
     };
-    setQueue((prev) => [newItem, ...prev]);
+    if (!updateQueue([newItem, ...queue])) return;
     setSelectedPrId(newItem.id);
+    setLaneFilter('all');
     setActiveTab('queue');
     setImportNotice(`Added ${newItem.branch} to the local PR queue.`);
   }
 
-  const readyCount = queue.filter((p) => p.status === 'ready_for_human').length;
-  const passingCount = queue.filter((p) => p.status === 'checks_passing').length;
-  const mergedCount = queue.filter((p) => p.status === 'merged').length;
+  const readyCount = activeQueue.filter((p) => p.status === 'ready_for_human').length;
+  const passingCount = activeQueue.filter((p) => p.status === 'checks_passing').length;
+  const mergedCount = activeQueue.filter((p) => p.status === 'merged').length;
 
   return (
     <div className="space-y-6">
@@ -366,7 +388,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
         <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-              <span>{queue.length} tracked PR slices</span>
+              <span>{activeQueue.length} local drafts and examples</span>
               <span aria-hidden="true">·</span>
               <span>{readyCount} awaiting human merge</span>
               <span aria-hidden="true">·</span>
@@ -377,22 +399,19 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                 <>
                   <span aria-hidden="true">·</span>
                   <span className="font-mono">
-                    {overview.gitStatus.hasRemote
-                      ? `origin connected (${overview.gitStatus.branch || 'main'})`
-                      : 'no GitHub remote yet (local command handoff)'}
+                    {overview.gitStatus.hasRemote ? 'origin configured' : 'No origin configured'}
+                    {overview.gitStatus.branch && ` (${overview.gitStatus.branch})`}
                   </span>
                 </>
               )}
             </div>
             <h1 className="mt-1.5 text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              PR Queue & Peer Handoff Studio (Codex + OpenCode v2)
+              Local PR queue and agent handoffs
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 max-w-3xl">
-              Work continuously on narrow topic branches (<code className="font-mono text-xs">codex/*</code>,{' '}
-              <code className="font-mono text-xs">opencode/*</code>,{' '}
-              <code className="font-mono text-xs">factory/*</code>) with green CI gates and template-aligned
-              PR packets. The factory never pushes or merges remotely—it prepares exact commands for the human
-              operator.
+              This browser stores drafts and statuses locally. Check open issues and PRs on GitHub
+              before assigning Codex or OpenCode a separate checkout. Share the tested
+              commit and verification commands in a draft PR. Only the owner approves a merge.
             </p>
           </div>
 
@@ -404,7 +423,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                 className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <GitPullRequest className="h-3.5 w-3.5" />
-                Import Landed Run ({activeRun.landed.sha.slice(0, 7)})
+                Import landed demo ({activeRun.landed.sha.slice(0, 7)})
               </button>
             )}
             <button
@@ -465,10 +484,10 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
             <div className="border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-3 space-y-2.5 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-semibold text-slate-900 dark:text-slate-100">
-                  Active Topic Branches
+                  Local drafts
                 </span>
                 <span className="font-mono text-slate-500 dark:text-slate-400">
-                  {filteredQueue.length}/{queue.length} shown
+                  {filteredQueue.length}/{activeQueue.length} shown
                 </span>
               </div>
               <div className="flex flex-wrap items-center gap-1">
@@ -499,7 +518,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
 
             {filteredQueue.length === 0 ? (
               <div className="p-6 text-center text-xs text-slate-500 dark:text-slate-400 space-y-3">
-                <p>No PR slices match the selected lane filter.</p>
+                <p>No drafts match the selected filter.</p>
                 <button
                   type="button"
                   onClick={() => setLaneFilter('all')}
@@ -528,6 +547,8 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                         <span className="font-medium text-slate-500 dark:text-slate-400">
+                          {item.id.startsWith('pr-seed-') && 'Example · '}
+                          {item.id.startsWith('pr-run-') && 'Demo · '}
                           {LANE_LABELS[item.lane]}
                         </span>
                         <span className={`font-medium ${statusMeta.tone}`}>{statusMeta.label}</span>
@@ -620,7 +641,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                 {/* Peer Handoff Note */}
                 <label className="block space-y-1.5">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Next-slice handoff note (shared context for Codex / OpenCode v2 / Human)
+                    Handoff note (saved in this browser)
                   </span>
                   <textarea
                     rows={2}
@@ -630,45 +651,46 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                   />
                 </label>
 
-                {/* Local Git + gh pr create commands */}
-                <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-2.5 text-xs">
-                    <span className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      <Terminal className="h-3.5 w-3.5 text-slate-500" />
-                      Local Branch &amp; GitHub CLI Commands (Human-Executed)
-                    </span>
-                    <div className="flex items-center gap-3">
-                      <button
-                        type="button"
-                        onClick={() => copyText('git-cmd', selectedPacket.gitCommands)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#1E3A8A] dark:text-blue-400 hover:underline cursor-pointer"
-                      >
-                        {copiedKey === 'git-cmd' ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        {copiedKey === 'git-cmd' ? 'Copied git' : 'Copy git'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => copyText('gh-cmd', selectedPacket.ghCommand)}
-                        className="inline-flex items-center gap-1 text-xs font-medium text-[#1E3A8A] dark:text-blue-400 hover:underline cursor-pointer"
-                      >
-                        {copiedKey === 'gh-cmd' ? (
-                          <Check className="h-3.5 w-3.5" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                        {copiedKey === 'gh-cmd' ? 'Copied gh pr create' : 'Copy gh pr create'}
-                      </button>
+                {/* Demo commits live only in the disposable project. */}
+                {!selectedPr.id.startsWith('pr-run-') && (
+                  <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-2.5 text-xs">
+                      <span className="font-medium text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                        <Terminal className="h-3.5 w-3.5 text-slate-500" />
+                        Git and GitHub CLI examples (POSIX shell)
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <button
+                          type="button"
+                          onClick={() => copyText('git-cmd', selectedPacket.gitCommands)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#1E3A8A] dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          {copiedKey === 'git-cmd' ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {copiedKey === 'git-cmd' ? 'Copied git' : 'Copy git'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => copyText('gh-cmd', selectedPacket.ghCommand)}
+                          className="inline-flex items-center gap-1 text-xs font-medium text-[#1E3A8A] dark:text-blue-400 hover:underline cursor-pointer"
+                        >
+                          {copiedKey === 'gh-cmd' ? (
+                            <Check className="h-3.5 w-3.5" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                          {copiedKey === 'gh-cmd' ? 'Copied gh pr create' : 'Copy gh pr create'}
+                        </button>
+                      </div>
                     </div>
+                    <pre className="p-4 text-xs font-mono text-slate-700 dark:text-slate-300 bg-white dark:bg-[#0B0F17] overflow-x-auto leading-relaxed whitespace-pre-wrap">
+                      {`${selectedPacket.gitCommands}\n\n${selectedPacket.ghCommand}`}
+                    </pre>
                   </div>
-                  <pre className="p-4 text-xs font-mono text-slate-700 dark:text-slate-300 bg-white dark:bg-[#0B0F17] overflow-x-auto leading-relaxed whitespace-pre-wrap">
-                    {`${selectedPacket.gitCommands}\n\n${selectedPacket.ghCommand}`}
-                  </pre>
-                </div>
-
+                )}
                 {/* PR Template Body */}
                 <div className="rounded-lg border border-slate-200 dark:border-slate-800 overflow-hidden">
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900/70 px-4 py-2.5 text-xs">
@@ -747,10 +769,10 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
 
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Target paths
+                    Target paths (one per line)
                   </span>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={2}
                     value={slice}
                     onChange={(e) => setSlice(e.target.value)}
                     className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
@@ -952,8 +974,8 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
                 Directory Ownership &amp; PR Verification Gates
               </h2>
               <p className="mt-1 text-xs text-slate-600 dark:text-slate-400">
-                Keep each PR inside one directory slice so Codex and OpenCode v2 work continuously in
-                parallel without stepping on each other&apos;s diffs.
+                Agree on shared interfaces in the draft PR. Keep each change narrow and
+                give Codex and OpenCode separate working directories.
               </p>
             </div>
 

@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from factory import desktop_bridge, project
+from factory import desktop_bridge, pipeline, project
 
 
 class DesktopBridgeTests(unittest.TestCase):
@@ -14,6 +14,19 @@ class DesktopBridgeTests(unittest.TestCase):
         root = Path(tmp.name).resolve()  # macOS /private aliases and Windows short paths
         self.runs_root = root / "runs"
         self.trials_root = root / "trials"
+
+    def test_workbench_reports_origin_without_its_url(self):
+        root = self.runs_root
+        root.mkdir()
+        project.git(root, "init", "-b", "main")
+        project.git(root, "remote", "add", "upstream", "https://example.invalid/source")
+        status = desktop_bridge._git_environment_status
+        self.assertFalse(status(root)["hasRemote"])
+        project.git(root, "remote", "add", "origin", "https://example.invalid/private-path")
+        report = status(root)
+        self.assertTrue(report["hasRemote"])
+        self.assertNotIn("remoteUrl", report)
+        self.assertNotIn("private-path", str(report))
 
     def test_overview_exposes_native_desktop_sources(self):
         plugins = desktop_bridge.overview()["plugins"]
@@ -62,6 +75,58 @@ class DesktopBridgeTests(unittest.TestCase):
                 desktop_bridge.create_demo_run()
         self.assertEqual(list(self.trials_root.iterdir()), [])
 
+    def test_web_actions_cannot_take_over_cli_work_or_reopen_an_aborted_run(self):
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            snap = desktop_bridge.create_demo_run()
+            run_id = snap["id"]
+            run = self.runs_root / run_id / "run"
+            folder, entries = pipeline.current(run)
+            winner = next(side for side, entry in entries.items() if entry["passed"])
+            loser = "B" if winner == "A" else "A"
+
+            def blocked(message):
+                with self.assertRaisesRegex(ValueError, message):
+                    desktop_bridge.land_run(run_id, winner, "", [])
+                with self.assertRaisesRegex(ValueError, message):
+                    desktop_bridge.repair_round2(run_id, loser, "Web repair")
+
+            with project.writer(run):
+                blocked("Another factory action")
+            project.write(run / "flow.json", dict(phase="gate", round=1, error=None))
+            blocked("CLI")
+            (run / "flow.json").unlink()
+            with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="CLI feedback"):
+                pipeline.request_changes(run, loser, expect_round=1, expect_sha=entries[loser]["sha"])
+            blocked("CLI")
+            with patch("sys.stdin.isatty", return_value=True), patch("builtins.input", return_value="ABORT"):
+                pipeline.abort(run)
+            blocked("aborted")
+            feedback = run / f"feedback-{entries[loser]['builder']}.md"
+            self.assertEqual(feedback.read_text(encoding="utf-8").strip(), "CLI feedback")
+            self.assertTrue((folder / "request.json").is_file())
+            self.assertFalse((run / "round-2").exists())
+            self.assertFalse((run / "landed.json").exists())
+            self.assertEqual(desktop_bridge._snapshot_run(run_id)["currentHead"], snap["base"])
+
+    def test_reviewer_spacing_and_variants_cannot_supply_a_second_review(self):
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            snap = desktop_bridge.create_demo_run()
+            run = self.runs_root / snap["id"] / "run"
+            with patch("factory.agents.invoke") as invoke, self.assertRaisesRegex(ValueError, "distinct"):
+                pipeline.review(run, ["local/model#fast", " local/model #slow "])
+            invoke.assert_not_called()
+
+            # The bridge must revalidate stored reviews even if a browser skips its own gate.
+            path = run / "round-1" / "reviews.json"
+            reports = project.read(path)
+            side = next(k for k, entry in snap["candidates"].items() if entry["passed"])
+            for alias in ["  fixture/boundary  ", "fixture/boundary #fast", " #only-variant"]:
+                reports[1]["model"] = alias
+                project.write(path, reports)
+                with self.subTest(alias=alias), self.assertRaisesRegex(ValueError, "reviewer model"):
+                    desktop_bridge.land_run(snap["id"], side, snap["candidates"][side]["shortSha"], [])
+            self.assertEqual(desktop_bridge._snapshot_run(snap["id"])["currentHead"], snap["base"])
+
     def test_demo_stays_blind_and_enforces_human_sha_gate(self):
         with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
             snap = desktop_bridge.create_demo_run("bridge-test")
@@ -89,7 +154,7 @@ class DesktopBridgeTests(unittest.TestCase):
             self.assertEqual(landed_snap["landed"]["side"], winner)
             self.assertEqual(landed_snap["currentHead"], landed_snap["candidates"][winner]["sha"])
             self.assertIn("builder", landed_snap["candidates"][winner])
-            with self.assertRaisesRegex(ValueError, "after a candidate has landed"):
+            with self.assertRaisesRegex(ValueError, "already been landed"):
                 desktop_bridge.repair_round2(snap["id"], loser, "Recheck")
 
             # Second landing attempt must fail closed

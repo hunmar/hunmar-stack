@@ -1,24 +1,52 @@
 # hunmar-stack
 
-A local software factory for **OpenCode v2**. Give two builders the same task,
-check their work in separate Git clones, and ask two different models to
-review anonymous patches. The owner picks a passing commit and approves it
-at the terminal. The factory never pushes.
+A personal workflow for **OpenCode v2**. Start with one scoped change,
+automated checks and a human decision. When you need to compare designs,
+the Factory panel shows two isolated attempts, their diffs, verification
+logs and blind reviews. Only the owner can approve a local landing.
 
-[Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Desktop plugin](docs/desktop.md) · [Local workbench](docs/opencode-desktop.md) · [Repo collaboration](docs/collaboration.md) · [Skill experiments](docs/improve.md)
+[How to choose and synthesize](docs/synthesis.md) · [Self-hosted proof](docs/proof.md) · [OpenCode setup](docs/opencode.md) · [Desktop guide](docs/desktop.md)
+
+## Describe the task
+
+Open this checkout in OpenCode Desktop and ask in plain language.
+OpenCode sees the project’s [skills](.opencode/skills) automatically.
+The model chooses a skill based on the outcome you ask for.
+
+> Explain what happens in hunmar-stack from the moment I request changes in Desktop until the next round appears. Point out which functions do the work. No edits.
+
+In our [live CLI test](docs/skill-selection.md), this loaded `how`.
+After running the demo below, try a comparison in a new session.
+
+> Compare the two patches in `.runs/queue-demo/run`. Which should we keep and why? Read only.
+
+Look for `arena` in the session’s tool activity. A direct lookup should
+skip skills. You can still use `@` to override a choice.
+
+[Skill guide and sources](docs/synthesis.md)
+
+## Choose the scope
+
+- **One clear fix.** Use Plan, Build and Review in an isolated topic checkout. Run the
+  project's checks on the proposed commit and stop for owner review.
+  This is the native workflow. It has no automatic landing.
+- **Competing approaches.** Agree on criteria, then use the paired
+  workflow below. The CLI enforces a clean base, passing checks,
+  SHA-bound reviews and interactive approval.
 
 ## OpenCode Desktop
 
 Open this checkout in Desktop v2.7.0. Run
 `python -m factory demo .runs/queue-demo` in its Terminal, then open
 **+ → Factory** or type `/factory`. Compare the candidates and inspect
-each review before approving a commit in Terminal.
+each review. **Approve**, **Request changes** and **Abort** open a choice of
+how to run the command. You make the final decision in Terminal.
 
 The panel works without Node. For side-by-side practice reviews, settings,
 skill trials and team handoffs, start the [optional workbench](docs/opencode-desktop.md)
-with `npm ci` and `npm run dev`, then use `/workbench` in Desktop.
+separately with `npm ci` and `npm run dev`.
 
-[Desktop setup and screenshots](docs/desktop.md) · [Working with Gemini and Codex](CONTRIBUTING.md)
+[Desktop setup and screenshots](docs/desktop.md) · [Working with Codex and OpenCode](CONTRIBUTING.md)
 
 ![Factory panel with the example queue fix](docs/images/factory-changes.png)
 
@@ -40,6 +68,27 @@ Open `../queue-demo/run/round-1/` and compare the patches, test logs and
 `reviews.json`. The demo prints the exact `land` command for the passing
 candidate. Run it to see the diff and recheck the commit. Type the displayed
 12 characters to advance the demo's local main branch. Press Enter to decline.
+
+## Compare two implementations
+
+For a [prepared project](#run-a-real-task), configure the four model IDs in
+[OpenCode setup](docs/opencode.md) and use Desktop's Terminal.
+
+```sh
+python -m factory start ../app ../task.md .runs/resize
+python -m factory advance .runs/resize
+```
+
+Or choose **Advance run** in the Factory panel after starting. The managed
+workflow executes generated code and may incur model charges. Use a trusted
+project in a disposable environment. It saves a plan, builds twice in isolated
+clones, runs owner checks and Git diff checks, then obtains two blind reviews.
+Failed candidates get one repair attempt. A second round needs fresh checks
+and reviews. Every run stops before landing.
+
+Refresh the panel to inspect the proposal. A round-one request revokes both
+landing choices until you advance and review the next round. Abort keeps the
+evidence. [How to resume and decide](docs/factory.md#decide-in-desktop).
 
 ## Run a real task
 
@@ -67,7 +116,8 @@ candidate. Run it to see the diff and recheck the commit. Type the displayed
 3. **Split.** [Configure OpenCode](docs/opencode.md) and set the four shell
    variables below to model IDs from your providers. Use a clean, named
    branch. Its current commit becomes the base. Choose a new run directory
-   outside the target. Review what changed before executing generated code.
+   outside the target. To inspect generated code before running checks, use
+   the manual stages below in place of `advance`.
 
    ```sh
    python -m factory start ../app ../task.md ../run-01
@@ -79,7 +129,8 @@ candidate. Run it to see the diff and recheck the commit. Type the displayed
    ```
 
    `check` snapshots **all non-ignored changes**, including new files, into
-   one commit per builder. It prints PASS or FAIL for each candidate. Both
+   one commit per builder. It runs the owner checks plus
+   `git diff --check` and prints PASS or FAIL for each candidate. Both
    must supply a change. Reviewers see the same task, diffs, commit IDs and
    check outcomes. The CLI omits builder messages, model names and Git authors.
    Reviewers have no tools. Treat their findings as hypotheses to reproduce.
@@ -136,3 +187,7 @@ The first two commands use only Python and Git. The third is an optional
 OpenCode integration test with a local simulated model. The five seeded
 regressions exercise the queue example. They say nothing about coverage of
 your own application.
+
+## Further reading
+
+[Source investigation](docs/research.md) · [Decisions and tradeoffs](docs/factory.md) · [Long-running goal](docs/goal.md) · [Skill experiments](docs/improve.md) · [Repository workflow](docs/collaboration.md)

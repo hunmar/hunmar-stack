@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -126,3 +127,28 @@ def execute(config, cwd, log):
                 out.write(f"\n{exc}\n".encode())
                 passed = False
     return passed
+
+
+def active(run):
+    for marker in ("aborted", "landed"):
+        if (run / f"{marker}.json").exists():
+            raise ValueError(f"This run has already been {marker}.")
+
+
+@contextmanager
+def writer(run):
+    """Serialize CLI actions, including time spent waiting for the operator."""
+    with (run / ".writer.lock").open("a+b") as lock:
+        try:
+            if os.name == "nt":
+                import msvcrt
+                lock.seek(0)
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as exc:
+            raise ValueError("Another factory action may be running. Wait and refresh.") from exc
+        # Closing the handle releases the OS lock, including after process exit.
+        active(run)
+        yield

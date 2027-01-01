@@ -1,4 +1,4 @@
-import type { BugFinding, CandidateSnapshot, CodeModeTraceEvent, RunSnapshot, WorkbenchView } from './types';
+import type { BugFinding, CandidateSnapshot, CodeModeTraceEvent, PullRequestLane, RunSnapshot, WorkbenchView } from './types';
 
 export interface DiffLine {
   kind: 'meta' | 'hunk' | 'add' | 'del' | 'context';
@@ -98,11 +98,14 @@ export function evaluateLandingGate(params: {
   if (params.alreadyLanded) {
     blockers.push('This run has already been landed locally.');
   }
-  if (!params.candidate.passed) {
+  if (params.candidate.passed !== true) {
     blockers.push(`Candidate ${params.candidate.side} failed owner checks. Landing is blocked.`);
   }
-  if (params.reviewerCount < 2) {
-    blockers.push('Two distinct blind reviewer models are required before landing.');
+  const reviews = params.candidate.reviews;
+  const models = new Set(reviews.map((review) => review.model.split('#')[0].trim()));
+  if (params.reviewerCount !== 2 || reviews.length !== 2 || models.size !== 2 || models.has('') ||
+      reviews.some((review) => review.sha !== params.candidate.sha || !review.summary.trim())) {
+    blockers.push('Two distinct blind reviewers must cover this exact commit before landing.');
   }
   if (!params.repoClean) {
     blockers.push('Target checkout is dirty. Commit or stash changes before landing.');
@@ -120,7 +123,9 @@ export function evaluateLandingGate(params: {
     );
   }
 
-  if (params.typedSha.trim() !== params.candidate.shortSha) {
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(params.candidate.sha) ||
+      params.candidate.shortSha !== params.candidate.sha.slice(0, 12) ||
+      params.typedSha.trim() !== params.candidate.shortSha) {
     blockers.push(`Type the exact 12-character commit SHA (${params.candidate.shortSha}) to confirm.`);
   }
 
@@ -178,10 +183,38 @@ export function validateBallot(votes: Record<string, 'A' | 'B' | 'tie' | null>):
   };
 }
 
+// Keep the exact storage value for the next compare-and-save, even on parse failure.
+export function readDraftQueue<T>(raw: string | null, seed: () => T[]) {
+  if (raw !== null) {
+    try {
+      const items = JSON.parse(raw);
+      if (Array.isArray(items)) return { raw, items: items as T[], damaged: false };
+    } catch {
+      // Recover the original bytes on the next explicit save.
+    }
+  }
+  return { raw, items: seed(), damaged: raw !== null };
+}
+
+// Refuse to overwrite another tab's newer queue, including an empty one.
+export function saveDraftQueue(
+  storage: Pick<Storage, 'getItem' | 'setItem'>,
+  key: string,
+  expected: string | null,
+  next: string,
+  damaged = false,
+): boolean {
+  if (storage.getItem(key) !== expected) return false;
+  if (damaged && expected !== null) storage.setItem(`${key}.recovery.${Date.now()}`, expected);
+  storage.setItem(key, next);
+  return true;
+}
+
 export interface HandoffDraft {
   title: string;
-  owner: 'codex' | 'opencode-v2' | 'paired-ab';
+  owner: PullRequestLane;
   slice: string;
+  paths?: string[];
   goal: string;
   evidence: string;
   scope: string;
@@ -203,12 +236,11 @@ export function buildHandoffBrief(draft: HandoffDraft): string {
     criteriaLines.push('- Owner-controlled verification suite exits 0 without modifying protected paths.');
   }
 
-  const assignmentNote =
-    draft.owner === 'paired-ab'
-      ? 'Run Codex and OpenCode v2 in independent checkouts on the same base commit and compare anonymous A/B diffs.'
-      : draft.owner === 'codex'
-        ? 'Assigned slice for Codex on a clean checkout. Keep changes minimal and reversible.'
-        : 'Assigned slice for OpenCode v2 (Code Mode + subagent_depth ceiling 10). Narrow failures in REPL before editing.';
+  const assignmentNote = {
+    'paired-ab': 'Run Codex and OpenCode v2 in independent checkouts on the same base commit and compare anonymous A/B diffs.',
+    codex: 'Assign Codex a separate checkout. Keep changes minimal and reversible.',
+    'opencode-v2': 'Use OpenCode v2 in a separate checkout. Reproduce failures in Code Mode before editing.',
+  }[draft.owner];
 
   return [
     `# ${title}`,
@@ -227,6 +259,7 @@ export function buildHandoffBrief(draft: HandoffDraft): string {
     '## Scope',
     '',
     draft.scope.trim() || 'Preserve existing interfaces and protected paths (.factory/, .github/workflows/).',
+    'Prepare the tested commit SHA and verification results for the draft PR. Leave approval to the owner.',
     '',
     '## Acceptance criteria',
     '',
@@ -353,7 +386,7 @@ export function summarizeCodeModeTrace(
  */
 export function slugifyBranchName(
   title: string,
-  lane: 'codex' | 'opencode-v2' | 'paired-ab',
+  lane: PullRequestLane,
 ): string {
   const prefix = lane === 'codex' ? 'codex' : lane === 'opencode-v2' ? 'opencode' : 'factory';
   const rawSlug = title
@@ -385,7 +418,7 @@ export function buildPullRequestPacket(
   draft: HandoffDraft,
   options?: { baseSha?: string; headSha?: string; dismissedCount?: number },
 ): PullRequestPacket {
-  const prTitle = draft.title.trim() || 'Implement scoped factory improvement';
+  const prTitle = draft.title.trim().replace(/[\r\n]+/g, ' ') || 'Implement scoped factory improvement';
   const branch = slugifyBranchName(prTitle, draft.owner);
   const slice = draft.slice.trim() || 'factory/';
   const baseSha = options?.baseSha?.trim() || '<base-sha>';
@@ -397,12 +430,11 @@ export function buildPullRequestPacket(
       ? `${options.dismissedCount} finding(s) documented with non-reproduction evidence in landed.json`
       : 'none';
 
-  const laneLabel =
-    draft.owner === 'codex'
-      ? 'Codex topic slice'
-      : draft.owner === 'opencode-v2'
-        ? 'OpenCode v2 Code Mode slice'
-        : 'Paired Blind A/B (Codex + OpenCode v2)';
+  const laneLabel = {
+    codex: 'Codex',
+    'opencode-v2': 'OpenCode v2 Code Mode',
+    'paired-ab': 'Paired Blind A/B (Codex + OpenCode v2)',
+  }[draft.owner];
 
   const criteriaLines = draft.criteria
     .map((line) => line.trim())
@@ -415,19 +447,22 @@ export function buildPullRequestPacket(
     `- **Slice**: \`${slice}\``,
     `- **Lane**: ${laneLabel}`,
     `- **Goal**: ${draft.goal.trim() || 'Deliver a reliable, reversible change verified by owner checks.'}`,
+    `- **Scope**: ${draft.scope.trim() || slice}`,
+    `- **Baseline**: ${draft.evidence.trim() || "Record a reproduction before review."}`,
     `- **Base commit**: \`${baseSha}\`${headNote}`,
     '',
     '## Verification Evidence',
     '',
     '- [ ] `python -B -m unittest discover -s tests -v` passed',
     '- [ ] `python -B examples/queue/mutations.py` caught 5/5 regressions',
-    '- [ ] If workbench/plugin files changed: `npm run lint`, `npm run build`, and `npx tsx --test src/lib/factoryLogic.test.ts` passed',
+    '- [ ] If workbench/plugin files changed: `npm run lint`, `npm test`, and `npm run build` passed',
+    '- [ ] If the OpenCode profile changed: `python -B scripts/smoke_opencode.py` passed or the reason for skipping it is documented',
     `- [ ] Scoped check command: \`${draft.checkCommand.trim() || 'python -B -m unittest discover -s tests -v'}\``,
     ...(criteriaLines.length > 0 ? ['', '### Acceptance Criteria', '', ...criteriaLines] : []),
     '',
     '## Blind Review & Findings',
     '',
-    `- Reviewer findings reproduced: ${draft.evidence.trim() || 'none'}`,
+    '- Reviewer findings reproduced: <record after review>',
     `- Dismissed findings (with non-reproduction evidence): ${dismissedLine}`,
     '',
     '## Trust & Protected Paths',
@@ -439,23 +474,27 @@ export function buildPullRequestPacket(
     '',
   ].join('\n');
 
-  const safeTitle = prTitle.replace(/"/g, '\\"');
+  // POSIX shell examples. Keep checks in the PR body for separate inspection.
+  const quote = (value: string) => "'" + value.replaceAll("'", "'\\''") + "'";
+  const safeTitle = quote(prTitle);
+  // Legacy drafts and seed examples stored a comma-delimited slice only.
+  const paths = (draft.paths ?? slice.split(',')).map((part) => part.trim()).filter(Boolean).map(quote);
   const gitCommands = [
     `git switch -c ${branch}`,
-    `# Run owner checks locally before committing:`,
-    draft.checkCommand.trim() || 'python -B -m unittest discover -s tests -v && python -B examples/queue/mutations.py',
-    `git add -- ${slice.split(',')[0].trim() || '.'}`,
-    `git commit -m "${safeTitle}"`,
-    `# Human operator reviews git diff main..HEAD, then pushes when ready:`,
-    `git push -u origin ${branch}`,
+    '# Implement the change and run the checks in the PR body.',
+    `git --literal-pathspecs add -- ${paths.join(' ')}`,
+    'git diff --cached',
+    `# After reviewing the staged changes: git commit -m ${safeTitle}`,
+    `# After owner approval: git push -u origin ${branch}`,
   ].join('\n');
 
   const ghCommand = [
-    `gh pr create \\`,
+    '# Once authorized to publish, save the reviewed PR body in ../pr-body.md.',
+    `gh pr create --draft \\`,
     `  --base main \\`,
     `  --head ${branch} \\`,
-    `  --title "${safeTitle}" \\`,
-    `  --body-file /tmp/pr-body.md`,
+    `  --title ${safeTitle} \\`,
+    `  --body-file ../pr-body.md`,
   ].join('\n');
 
   return {
@@ -505,6 +544,3 @@ export function filterCodeModeTrace(
     return true;
   });
 }
-
-
-

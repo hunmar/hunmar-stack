@@ -2,11 +2,23 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from factory import agents, demo, pipeline, project
+from factory.__main__ import main
+
+
+def land_error(run, side, *flags):
+    argv = ["factory", "land", str(run), side, *flags]
+    with patch("sys.argv", argv), redirect_stderr(io.StringIO()) as err:
+        try:
+            main()
+        except SystemExit as exc:
+            if exc.code:
+                return err.getvalue()
+    raise AssertionError("Expected the landing command to fail")
 
 
 class FactoryTest(unittest.TestCase):
@@ -40,6 +52,13 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(project.git(self.repo, "rev-parse", "HEAD"), self.sha)
         self.assertEqual(project.read(self.run_dir / "landed.json")["sha"], self.sha)
         self.assertEqual(project.git(self.repo, "status", "--porcelain"), "")
+
+    def test_matching_land_flags_still_require_a_human(self):
+        with patch("sys.stdin.isatty", return_value=False):
+            error = land_error(self.run_dir, self.side, "--expect-round", "1", "--expect-sha", self.sha)
+        self.assertIn("interactive terminal", error)
+        self.assertEqual(project.git(self.repo, "rev-parse", "HEAD"), self.base)
+        self.assertFalse((self.run_dir / "landed.json").exists())
 
     def test_fail_closed(self):
         other = "B" if self.side == "A" else "A"
@@ -101,17 +120,66 @@ class FactoryTest(unittest.TestCase):
 
 
 class AdapterTest(unittest.TestCase):
-    def test_worker_omits_only_the_local_desktop_plugin(self):
+    def test_land_rejects_incomplete_or_stale_flags_before_any_git_operation(self):
+        sha = "a" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            for number in (1, 2):
+                folder = run / f"round-{number}"
+                folder.mkdir()
+                project.write(folder / "candidates.json", {"A": {"sha": sha}})
+            for flags, reason in [
+                (["--expect-round", "2"], "together"),
+                (["--expect-sha", sha], "together"),
+                (["--expect-round", "1", "--expect-sha", sha], "round changed"),
+                (["--expect-round", "2", "--expect-sha", sha[:-1] + "b"], "commit changed"),
+                (["--expect-round", "2", "--expect-sha", sha[:12]], "full"),
+            ]:
+                with (
+                    self.subTest(flags=flags),
+                    patch("subprocess.run") as command,
+                    patch.object(pipeline, "confirm") as confirm,
+                ):
+                    self.assertIn(reason, land_error(run, "A", *flags))
+                    command.assert_not_called()
+                    confirm.assert_not_called()
+
+    def test_builder_gets_portable_skills_and_keeps_configured_sources(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(agents, "ROOT", Path(tmp)):
             root = Path(tmp)
-            profile = {"plugins": ["./plugins/hunmar-desktop", "example"], "experimental": {"subagent_depth": 10}}
+            profile = {"plugins": ["./plugins/hunmar-desktop", "example"], "skills": ["local"],
+                       "experimental": {"subagent_depth": 10}}
             project.write(root / "opencode.json", profile)
             with patch.object(agents.subprocess, "run") as run, patch.object(agents, "read_reply"):
                 run.return_value.returncode = 0
                 agents.invoke(root, "builder", "mock/worker", "task", root / "events.jsonl")
             worker = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
-            self.assertEqual(worker, dict(profile, plugins=["example"]))
+            self.assertEqual(worker, dict(profile, plugins=["example"],
+                                          skills=["local", str(root / ".opencode/skills/engineering")]))
             self.assertEqual(project.read(root / "opencode.json"), profile)
+
+    def test_review_and_plan_do_not_import_builder_skills(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(agents.subprocess, "run") as run, \
+                patch.object(agents, "read_reply"):
+            run.return_value.returncode = 0
+            for role in ("planner", "reviewer"):
+                agents.invoke(Path(tmp), role, "mock/one", "task", Path(tmp) / "events.jsonl")
+                profile = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+                self.assertNotIn("skills", profile)
+                agent = "plan" if role == "planner" else "factory-reviewer"
+                self.assertEqual(profile["agents"][agent]["permissions"],
+                                 [{"action": "*", "resource": "*", "effect": "deny"}])
+
+    def test_native_plan_is_restricted_only_inside_the_worker(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(agents.subprocess, "run") as run, \
+                patch.object(agents, "read_reply"):
+            run.return_value.returncode = 0
+            agents.invoke(Path(tmp), "planner", "mock/one", "task", Path(tmp) / "plan.jsonl")
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("--agent") + 1], "plan")
+        worker = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(worker["agents"]["plan"]["steps"], 2)
+        self.assertNotIn("plan", project.read(project.ROOT / "opencode.json")["agents"])
 
     def test_opencode_text_stream(self):
         lines = [dict(type="step_start"), dict(type="text", part=dict(id="1", text="Earlier")),

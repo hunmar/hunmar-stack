@@ -4,7 +4,7 @@ import shutil
 import subprocess
 import sys
 
-from .pipeline import check, current
+from .pipeline import check, current, propose
 from .project import ROOT, git, init, start, write
 
 
@@ -37,6 +37,7 @@ def demo(path):
                                                               expected="[]", actual="[1]")])
         reviews.append(dict(model=model, report=report))
     write(folder / "reviews.json", reviews)
+    propose(run)
     winner = next(side for side in entries if entries[side]["passed"])
     print("Demo uses simulated agents. Main still contains the bug.")
     print(f'Inspect the diff and approve interactively: python -m factory land "{run}" {winner}')

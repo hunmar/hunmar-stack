@@ -85,11 +85,11 @@ export function DesktopPluginView({ overview }: DesktopPluginViewProps) {
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <Layers className="h-4 w-4 text-slate-500" />
-              <span>Open <code>/workbench</code></span>
+              <span>Optional web demo</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
               Start this optional app with <code>npm ci</code> and <code>npm run dev</code>.
-              The command opens <code>http://127.0.0.1:3000</code> in your browser.
+              Visit <code>http://127.0.0.1:3000</code> in your browser.
               Browser demos use a separate temporary directory.
             </p>
           </div>
@@ -100,7 +100,7 @@ export function DesktopPluginView({ overview }: DesktopPluginViewProps) {
               <span>Approve in Terminal</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              The panel can copy a landing command. The owner runs it in Terminal, inspects the
+              The panel opens Terminal or copies a command. The owner inspects the
               full diff and recheck, then types the 12-character commit SHA to approve.
             </p>
           </div>

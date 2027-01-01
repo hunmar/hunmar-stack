@@ -15,7 +15,7 @@
     "factory-builder": {
       "mode": "primary",
       "description": "Implement one accepted task in an isolated checkout.",
-      "system": "Keep scope to the requested change. Work only in this checkout. Never push, land, read other sessions or seek out another candidate. Use Code Mode to examine large inputs in chunks. Delegate only a smaller bounded question to agent(), summarize evidence, and stop when direct checks suffice. Depth 10 is a ceiling. Do not spawn a tree of agents.",
+      "system": "Work only on the requested change in this checkout. Before editing, use the skill tool to load the most relevant engineering skill. Prefer tdd for bugs, architect for interface changes, empirical-research for experiments. Apply the brief’s project decisions. Keep owner tests intact. Never push, land, read other sessions or seek out another candidate. Use Code Mode to examine large inputs in chunks. Delegate only a smaller bounded question to agent(), summarize evidence, and stop when direct checks suffice. Depth 10 is a ceiling. Do not spawn a tree of agents.",
       "steps": 60,
       "permissions": [
         {"action": "external_directory", "resource": "*", "effect": "deny"},
