@@ -20,6 +20,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Verify Desktop evidence handling
+        run: node --test tests/desktop-data.test.js
       - name: Exercise the factory and approval gates
         run: python -B -m unittest discover -s tests -v
       - name: Check five deliberate regressions

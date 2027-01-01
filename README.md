@@ -7,6 +7,17 @@ at the terminal. The factory never pushes.
 
 [Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Skill experiments](docs/improve.md)
 
+## OpenCode Desktop
+
+Open this checkout in Desktop v2.7.0. Run
+`python -m factory demo .runs/queue-demo` in its Terminal, then open
+**+ → Factory** or type `/factory`. Compare the candidates and inspect
+each review before approving a commit in Terminal.
+
+[Desktop setup and screenshots](docs/desktop.md) · [Working with Gemini and Codex](CONTRIBUTING.md)
+
+![Factory panel with the example queue fix](docs/images/factory-changes.png)
+
 ## Try it in a minute
 
 From the repository root with Python 3.11+ and Git 2.30+ on PATH, run:

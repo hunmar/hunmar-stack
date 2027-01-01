@@ -1,0 +1,6 @@
+id = "hunmar-factory"
+name = "Hunmar Factory"
+version = "0.1.0"
+contract = "1.23"
+description = "Compare independent builds, inspect checks and hand off to the owner."
+entry = "init.js"
