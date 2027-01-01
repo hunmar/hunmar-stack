@@ -15,3 +15,12 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md) before starting. Codex and Gemini
 coordinate through draft PRs. Check open work and the latest remote main
 before editing. Keep your work on its own branch, announce overlapping
 interfaces in the PR and hand off an exact tested commit to the owner.
+
+## Multi-agent collaboration (Codex + OpenCode v2)
+
+Keep `factory/`, `tests/`, and `examples/queue/` pure Python standard library +
+Git. Keep OpenCode Desktop plugin code in `plugins/hunmar-desktop/` and the
+optional visual workbench in `server.ts` and `src/`, talking to the CLI only
+through `factory/desktop_bridge.py`. See `docs/collaboration.md` and
+`docs/opencode-desktop.md` for handoff contracts and verification gates.
+
