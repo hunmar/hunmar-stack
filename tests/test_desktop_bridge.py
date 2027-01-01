@@ -15,6 +15,19 @@ class DesktopBridgeTests(unittest.TestCase):
         self.runs_root = root / "runs"
         self.trials_root = root / "trials"
 
+    def test_workbench_reports_origin_without_its_url(self):
+        root = self.runs_root
+        root.mkdir()
+        project.git(root, "init", "-b", "main")
+        project.git(root, "remote", "add", "upstream", "https://example.invalid/source")
+        status = desktop_bridge._git_environment_status
+        self.assertFalse(status(root)["hasRemote"])
+        project.git(root, "remote", "add", "origin", "https://example.invalid/private-path")
+        report = status(root)
+        self.assertTrue(report["hasRemote"])
+        self.assertNotIn("remoteUrl", report)
+        self.assertNotIn("private-path", str(report))
+
     def test_overview_exposes_native_desktop_sources(self):
         plugins = desktop_bridge.overview()["plugins"]
         root = "plugins/hunmar-desktop/gui/"

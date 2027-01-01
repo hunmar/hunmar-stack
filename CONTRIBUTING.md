@@ -1,6 +1,6 @@
 # Working together
 
-The owner decides what lands. Codex, Gemini and human contributors share
+The owner decides what lands. Codex, OpenCode and human contributors share
 the same workflow. Use GitHub's open PR list as the current work list so
 that a fresh session can pick up where the last one stopped.
 
@@ -10,7 +10,7 @@ that a fresh session can pick up where the last one stopped.
    overlapping paths and contracts as well as titles. Unpushed work in
    another checkout is invisible.
 2. Branch from the latest `origin/main` in a separate checkout or worktree.
-   Use a descriptive branch such as `gemini/queue-tests`. Never switch the
+   Use a descriptive branch such as `codex/queue-tests`. Never switch the
    branch under another running agent or reset someone else's changes.
 3. When authorized to publish, open a draft PR with the first small commit.
    Identify the driver, files in scope and any interface being changed.

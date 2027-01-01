@@ -37,7 +37,9 @@ function makeCandidate(overrides: Partial<CandidateSnapshot> = {}): CandidateSna
     passed: true,
     patch: SAMPLE_PATCH,
     log: 'OK',
-    reviews: [],
+    reviews: ['fixture/one', 'fixture/two'].map((model) => ({
+      model, sha: 'abcdef1234567890abcdef1234567890abcdef12', summary: 'Checked', bugs: [],
+    })),
     bugs: [],
     ...overrides,
   };
@@ -113,6 +115,32 @@ test('evaluateLandingGate enforces fail-closed checks, bug dismissals, and exact
   assert.match(failedChecks.blockers[0], /failed owner checks/);
 });
 
+test('stale or duplicate reviews block demo approval even with the right SHA', () => {
+  const candidate = makeCandidate();
+  const gate = () => evaluateLandingGate({
+    candidate, reviewerCount: 2, repoClean: true, baseMatchesHead: true,
+    alreadyLanded: false, dismissedReasons: [], typedSha: candidate.shortSha,
+  });
+  candidate.reviews[1].sha = '0'.repeat(40);
+  assert.equal(gate().ready, false);
+  candidate.reviews[1].sha = candidate.sha;
+  candidate.reviews[1].model = candidate.reviews[0].model + '#high';
+  assert.equal(gate().ready, false);
+  candidate.reviews[1].model = 'fixture/two';
+  candidate.shortSha = '000000000000';
+  assert.equal(gate().ready, false);
+  candidate.shortSha = candidate.sha.slice(0, 12);
+  candidate.reviews[1].summary = '   ';
+  assert.equal(gate().ready, false);
+  candidate.reviews[1].summary = 'Checked';
+  const reviews = candidate.reviews;
+  candidate.reviews = [];
+  assert.equal(gate().ready, false);
+  candidate.sha = candidate.shortSha;
+  candidate.reviews = reviews.map((review) => ({ ...review, sha: candidate.sha }));
+  assert.equal(gate().ready, false);
+});
+
 test('describeRlmDepth distinguishes default, balanced, and deep RLM ceilings', () => {
   assert.equal(describeRlmDepth(2).tier, 'conservative');
   assert.equal(describeRlmDepth(5).tier, 'balanced');
@@ -146,6 +174,8 @@ test('buildHandoffBrief includes required Acceptance criteria section for factor
   assert.match(brief, /## Acceptance criteria/);
   assert.match(brief, /Prints exact file count/);
   assert.match(brief, /anonymous A\/B diffs/);
+  assert.match(brief, /tested commit SHA/);
+  assert.match(brief, /Leave approval to the owner/);
 });
 
 test('derivePipelineStages advances Land to active when blind reviews complete and to done when landed', () => {
@@ -213,6 +243,29 @@ test('slugifyBranchName maps collaboration lanes to clean topic branch prefixes'
     'opencode/upgrade-code-mode-trace-panel',
   );
   assert.equal(slugifyBranchName('   ', 'paired-ab'), 'factory/scoped-change');
+});
+
+test('Codex handoffs keep the scoped check in the review body and quote each path', () => {
+  const draft = {
+    title: "Handle workers' status",
+    owner: 'codex' as const,
+    slice: 'src/a b.ts, src/c.ts',
+    goal: 'Report pending work.',
+    evidence: 'Pending work was hidden.',
+    scope: 'UI only.',
+    criteria: ['Show queued work'],
+    checkCommand: 'npm test',
+  };
+  const packet = buildPullRequestPacket(draft);
+  assert.match(buildHandoffBrief(draft), /Assign Codex/);
+  assert.equal(packet.branch, 'codex/handle-workers-status');
+  assert.match(packet.prBody, /Codex/);
+  assert.match(packet.prBody, /npm test/);
+  assert.doesNotMatch(packet.gitCommands, /npm test/);
+  assert.match(packet.gitCommands, /'src\/a b.ts' 'src\/c.ts'/);
+  assert.match(packet.ghCommand, /gh pr create --draft/);
+  assert.doesNotMatch(packet.gitCommands, /^git (push|commit)/m);
+  assert.ok(packet.ghCommand.includes("--title 'Handle workers'\\'' status'"));
 });
 
 test('buildPullRequestPacket generates template-compliant PR body and human-gated commands', () => {
@@ -283,6 +336,3 @@ test('filterCodeModeTrace filters by minimum depth and event kind', () => {
     ['4'],
   );
 });
-
-
-

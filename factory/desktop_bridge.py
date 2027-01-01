@@ -122,7 +122,7 @@ def _git_environment_status(root: Path) -> dict:
     is_git = False
     branch = ""
     head = ""
-    remote_url = ""
+    has_origin = False
     try:
         is_git = project.git(root, "rev-parse", "--is-inside-work-tree") == "true"
     except ValueError:
@@ -138,16 +138,16 @@ def _git_environment_status(root: Path) -> dict:
         except ValueError:
             head = ""
         try:
-            remote_url = project.git(root, "remote", "get-url", "origin")
+            # Only the presence of origin is needed. Its URL may contain credentials.
+            has_origin = "origin" in project.git(root, "remote").splitlines()
         except ValueError:
-            remote_url = ""
+            has_origin = False
 
     return {
         "isGitRepo": is_git,
         "branch": branch,
         "head": head,
-        "hasRemote": bool(remote_url),
-        "remoteUrl": remote_url,
+        "hasRemote": has_origin,
         "ghInstalled": shutil.which("gh") is not None,
     }
 
