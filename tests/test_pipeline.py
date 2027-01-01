@@ -2,11 +2,23 @@ import io
 import json
 import tempfile
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
 from factory import agents, demo, pipeline, project
+from factory.__main__ import main
+
+
+def land_error(run, side, *flags):
+    argv = ["factory", "land", str(run), side, *flags]
+    with patch("sys.argv", argv), redirect_stderr(io.StringIO()) as err:
+        try:
+            main()
+        except SystemExit as exc:
+            if exc.code:
+                return err.getvalue()
+    raise AssertionError("Expected the landing command to fail")
 
 
 class FactoryTest(unittest.TestCase):
@@ -40,6 +52,13 @@ class FactoryTest(unittest.TestCase):
         self.assertEqual(project.git(self.repo, "rev-parse", "HEAD"), self.sha)
         self.assertEqual(project.read(self.run_dir / "landed.json")["sha"], self.sha)
         self.assertEqual(project.git(self.repo, "status", "--porcelain"), "")
+
+    def test_matching_land_flags_still_require_a_human(self):
+        with patch("sys.stdin.isatty", return_value=False):
+            error = land_error(self.run_dir, self.side, "--expect-round", "1", "--expect-sha", self.sha)
+        self.assertIn("interactive terminal", error)
+        self.assertEqual(project.git(self.repo, "rev-parse", "HEAD"), self.base)
+        self.assertFalse((self.run_dir / "landed.json").exists())
 
     def test_fail_closed(self):
         other = "B" if self.side == "A" else "A"
@@ -101,6 +120,30 @@ class FactoryTest(unittest.TestCase):
 
 
 class AdapterTest(unittest.TestCase):
+    def test_land_rejects_incomplete_or_stale_flags_before_any_git_operation(self):
+        sha = "a" * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp)
+            for number in (1, 2):
+                folder = run / f"round-{number}"
+                folder.mkdir()
+                project.write(folder / "candidates.json", {"A": {"sha": sha}})
+            for flags, reason in [
+                (["--expect-round", "2"], "together"),
+                (["--expect-sha", sha], "together"),
+                (["--expect-round", "1", "--expect-sha", sha], "round changed"),
+                (["--expect-round", "2", "--expect-sha", sha[:-1] + "b"], "commit changed"),
+                (["--expect-round", "2", "--expect-sha", sha[:12]], "full"),
+            ]:
+                with (
+                    self.subTest(flags=flags),
+                    patch("subprocess.run") as command,
+                    patch.object(pipeline, "confirm") as confirm,
+                ):
+                    self.assertIn(reason, land_error(run, "A", *flags))
+                    command.assert_not_called()
+                    confirm.assert_not_called()
+
     def test_worker_omits_only_the_local_desktop_plugin(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(agents, "ROOT", Path(tmp)):
             root = Path(tmp)
