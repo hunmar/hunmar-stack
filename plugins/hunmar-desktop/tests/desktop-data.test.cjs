@@ -1,6 +1,6 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
-const { discover, load, canLand, landingCommand, summary } = require("../gui/data.js")
+const { discover, load, canLand, landingCommand, commandArgs, summary } = require("../gui/data.js")
 
 const path = ".runs/task"
 const folder = path + "/round-1/"
@@ -166,4 +166,187 @@ test("a receipt applies only to the current round and blocks repeat commands", a
   const mismatch = await load(fs, path)
   assert.match(mismatch.warning, /mismatch/)
   assert.equal(landingCommand(mismatch, "A"), "")
+})
+
+function managed() {
+  const fs = workspace()
+  fs.files[folder + "proposal.json"] = {
+    round: 1, base, candidates: {
+      A: { sha: a, files: 1, additions: 2, deletions: 1, risks: ["Removed lines"], findings: 0 },
+      B: { sha: b, files: 2, additions: 4, deletions: 0, risks: [], findings: 2 },
+    },
+  }
+  fs.files[path + "/flow.json"] = { phase: "gate", models: ["one", "two", "three", "four"], round: 1, error: null }
+  return fs
+}
+
+function assertClosed(run) {
+  for (const action of ["land", "changes", "abort", "advance"]) {
+    assert.equal(commandArgs(action, run, "A"), null, action)
+  }
+}
+
+test("only a current proposal and matching request can drive the managed workflow", async () => {
+  const fs = managed()
+  const run = await load(fs, path)
+  assert.deepEqual(run.sides.A.proposal.risks, ["Removed lines"])
+  assert.equal(run.sides.B.proposal.findings, 2)
+  assert.equal(canLand(run, "A"), true)
+  assert.equal(commandArgs("advance", run, "A"), null)
+  assert.deepEqual(commandArgs("changes", run, "B"),
+    ["-m", "factory", "changes", path, "B", "--expect-round", "1", "--expect-sha", b])
+  fs.files[folder + "request.json"] = { side: "B", sha: b, reason: "Fix; $invalid" }
+  const requested = await load(fs, path)
+  assert.equal(requested.request.side, "B")
+  assert.equal(canLand(requested, "A"), false)
+  assert.equal(commandArgs("changes", requested, "B"), null)
+  assert.deepEqual(commandArgs("advance", requested), ["-m", "factory", "advance", path])
+  fs.files[folder + "request.json"].sha = a
+  assertClosed(await load(fs, path))
+})
+
+test("reject stale, malformed or conflicting lifecycle evidence", async () => {
+  for (const edit of [
+    (p, flow) => { flow.phase = "unknown" },
+    (p, flow) => { flow.round = 2 },
+    p => { p.base = a },
+    p => { p.candidates.B.sha = a },
+    p => { p.candidates.B.risks = [false] },
+    p => { p.candidates.A.files = -1 },
+    p => { p.candidates.B.findings = 0 },
+    (p, flow, files) => { delete files[folder + "proposal.json"] },
+    (p, flow, files) => { files[path + "/aborted.json"] = { base: b } },
+  ]) {
+    const fs = managed()
+    edit(fs.files[folder + "proposal.json"], fs.files[path + "/flow.json"], fs.files)
+    const run = await load(fs, path)
+    assert.ok(run.warning)
+    assertClosed(run)
+  }
+})
+
+test("no decisions while running, after abort, after landing or from history", async () => {
+  const fs = managed()
+  const flow = fs.files[path + "/flow.json"]
+  for (const phase of ["planning", "building", "checking", "reviewing", "proposing", "repairing"]) {
+    flow.phase = phase
+    assertClosed(await load(fs, path))
+  }
+  flow.error = "Stopped"
+  const stopped = await load(fs, path)
+  assert.equal(canLand(stopped, "A"), false)
+  assert.equal(commandArgs("changes", stopped, "B"), null)
+  assert.deepEqual(commandArgs("abort", stopped), ["-m", "factory", "abort", path])
+  assert.deepEqual(commandArgs("advance", stopped), ["-m", "factory", "advance", path])
+  fs.files[path + "/aborted.json"] = { base }
+  const aborted = await load(fs, path)
+  assert.equal(aborted.aborted, true)
+  assertClosed(aborted)
+  const repaired = repair()
+  const second = await load(repaired, path)
+  assertClosed(second.previous)
+  assert.equal(commandArgs("changes", second, "A"), null)
+  repaired.files[path + "/landed.json"] = { base, side: "B", sha: a }
+  assertClosed(await load(repaired, path))
+})
+
+// Exercise the actual window controller without a desktop process, a shell or a real PTY.
+async function windowHost(fs, choose) {
+  const session = { id: "test", directory: "/local/factory with spaces", serverId: "local" }
+  const launches = [], copies = [], panels = []
+  const services = {
+    Workspace: fs, Sessions: { Routed: () => session }, App: { Platform: "linux" },
+    Server: { IsLocal: () => true, IsLive: () => true, CanWrite: () => true },
+    System: { CopyText: text => copies.push(text) },
+    Layout: { OpenPanel: (key, options) => panels.push([key, { ...options }]) },
+    Dialog: { SelectAsync: spec => choose(spec, session) },
+    Terminal: { Available: () => true, Create(spec) { launches.push({ ...spec }); return { Id: "new" } } },
+  }
+  fs.dirs[".runs"] = 1
+  fs.files["factory/__main__.py"] = "test"
+  let panel, reading
+  const context = {
+    GetService: key => services[key], AddCommand() {}, AddPanel: spec => { panel = spec },
+    CreateSignal: () => ({ Fire() {}, Version: () => 1 }),
+  }
+  const imports = {
+    "@opencode/plugin": { defineWindow: setup => setup(context) },
+    "./data": require("../gui/data.js"),
+    "./view": { panel: (state, width, actions) => ({ state, actions }) },
+  }
+  const source = require("node:fs").readFileSync(require.resolve("../gui/init.js"), "utf8")
+  require("node:vm").runInNewContext(source, {
+    module: {}, require: name => imports[name], clearTimeout() {}, setTimeout() {},
+    task: { spawn: callback => { reading = callback() } },
+  })
+  const props = { directory: session.directory, sessionId: session.id }
+  panel.onFocus(props)
+  await reading
+  const render = () => panel.render({ Memo: (key, version, callback) => callback() }, props)
+  return { render, launches, copies, panels, services }
+}
+
+test("approval opens a fresh terminal in the routed checkout with pinned argv and no input", async () => {
+  const host = await windowHost(workspace(), () => "open")
+  await host.render().actions.decide("land")
+  await host.render().actions.decide("land") // Repeated clicks wait for a refresh.
+  assert.deepEqual(host.launches, [{
+    command: "python", args: ["-m", "factory", "land", path, "A", "--expect-round", "1", "--expect-sha", a],
+    directory: "/local/factory with spaces", cwd: "/local/factory with spaces", title: "Review approval",
+  }])
+  assert.deepEqual(host.panels, [["terminal:main", { sessionId: "test", instance: "new", pane: "bottom" }]])
+  assert.deepEqual(host.copies, [])
+  assert.match(host.render().state.notice, /Continue in Terminal/)
+})
+
+test("a changed target, risk summary or review blocks even an unchanged command", async () => {
+  for (const change of [
+    fs => { fs.files[path + "/run.json"].repo = "/elsewhere" },
+    fs => { fs.files[folder + "proposal.json"].candidates.A.risks = ["Binary change"] },
+    fs => { fs.reports[0].report.A.summary = "Revised review" },
+  ]) {
+    const fs = managed()
+    const host = await windowHost(fs, () => { change(fs); return "open" })
+    await host.render().actions.decide("land")
+    assert.match(host.render().state.notice, /Run changed/)
+    assert.deepEqual(host.launches, [])
+    assert.deepEqual(host.copies, [])
+  }
+})
+
+test("a fresh run needs explicit consent to launch models", async () => {
+  const fs = workspace()
+  delete fs.dirs[path + "/round-1"]
+  let menu
+  const host = await windowHost(fs, spec => { menu = spec; return "cancel" })
+  assert.deepEqual(host.launches, [])
+  await host.render().actions.decide("advance")
+  assert.equal(menu.value, "cancel")
+  assert.match(menu.body, /charges/)
+  assert.deepEqual(host.launches, [])
+  assert.deepEqual(host.copies, [])
+})
+
+test("cancel, changed session and a new round never launch or copy stale commands", async () => {
+  for (const choice of ["cancel", "switch", "repair", "copy"]) {
+    const fs = workspace()
+    const host = await windowHost(fs, (spec, session) => {
+      if (choice === "switch") session.directory = "/unrelated"
+      if (choice === "repair" || choice === "copy") fs.dirs[path + "/round-2"] = 10
+      return choice === "switch" || choice === "repair" ? "open" : choice
+    })
+    await host.render().actions.decide("changes")
+    assert.deepEqual(host.launches, [])
+    assert.deepEqual(host.copies, [])
+  }
+})
+
+test("a read-only host can offer an explicit safe copy without launching", async () => {
+  let menu
+  const host = await windowHost(workspace(), spec => { menu = spec; return "copy" })
+  host.services.Server.CanWrite = () => false
+  await host.render().actions.decide("abort")
+  assert.equal(menu.options.some(item => item.value === "open"), false)
+  assert.deepEqual(host.copies, ["python -m factory abort .runs/task"])
+  assert.deepEqual(host.launches, [])
 })

@@ -2,5 +2,6 @@ id = "hunmar-stack-desktop"
 name = "Hunmar Stack Factory"
 version = "0.1.0"
 contract = "1.23"
-description = "Compare builds, inspect evidence and open the local workbench."
+description = "Review builds and open interactive Factory commands in Terminal."
+capabilities = ["terminal"]
 entry = "init.js"

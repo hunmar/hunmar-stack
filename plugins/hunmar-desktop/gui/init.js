@@ -1,15 +1,26 @@
 const plugin = require("@opencode/plugin")
-const { discover, load, landingCommand } = require("./data")
+const { discover, load, commandArgs, sameEvidence } = require("./data")
 const { panel } = require("./view")
+
+const prompts = {
+  land: ["Review approval", "Runs project checks. Inspect the diff and enter the commit prefix yourself in Terminal."],
+  changes: ["Request changes", "Enter feedback in Terminal. A separate advance starts the repair."],
+  abort: ["Abort run", "Confirm in Terminal to close this run and block landing."],
+  advance: ["Advance run", "Starts configured models and runs generated code. Model usage may incur charges."],
+}
 
 module.exports = plugin.defineWindow(ctx => {
   const layout = ctx.GetService("Layout")
   const workspace = ctx.GetService("Workspace")
   const system = ctx.GetService("System")
+  const sessions = ctx.GetService("Sessions")
+  const server = ctx.GetService("Server")
+  const dialog = ctx.GetService("Dialog")
   const changed = ctx.CreateSignal()
   const state = {
     directory: "", paths: [], run: null, side: "A", tab: "Changes",
     busy: false, error: "", copied: "", picking: false, history: false,
+    launching: false, notice: "", needsRefresh: false,
   }
   const displayed = () => state.history && state.run?.previous ? state.run.previous : state.run
   const defaultSide = run => run?.landed || (run?.sides.B.passed && !run.sides.A.passed ? "B" : "A")
@@ -37,7 +48,7 @@ module.exports = plugin.defineWindow(ctx => {
       generation++
       update({ busy: false, run: null, paths: [], error: "Reading runs timed out. Refresh to retry." })
     }, 20000)
-    update({ busy: true, picking: false, copied: "", error: "" })
+    update({ busy: true, picking: false, copied: "", error: "", notice: "", needsRefresh: false })
     task.spawn(async () => {
       try {
         const root = await workspace.StatAsync(".runs")
@@ -66,6 +77,74 @@ module.exports = plugin.defineWindow(ctx => {
     setTimeout(() => {
       if (state.copied === command) update({ copied: "" })
     }, 2200)
+  }
+
+  function localTerminal(props) {
+    const session = sessions.Routed()
+    if (!session || session.id !== props.sessionId || session.directory !== props.directory ||
+        session.serverId !== "local" || !server.IsLocal() || !server.IsLive() || !server.CanWrite() ||
+        ctx.GetService("App").Platform === "web") return null
+    const terminal = ctx.GetService("Terminal")
+    return terminal.Available() ? terminal : null
+  }
+
+  async function decide(action, props) {
+    const run = displayed()
+    const side = state.side
+    const args = commandArgs(action, run, side)
+    if (!args || state.busy || state.launching || state.needsRefresh || props.directory !== state.directory) return
+    const ticket = generation
+    const current = () => {
+      const session = sessions.Routed()
+      return ticket === generation && run === displayed() && side === state.side &&
+        session?.id === props.sessionId && session.directory === props.directory
+    }
+    const command = "python " + args.join(" ")
+    const [title, details] = prompts[action]
+    update({ launching: true, copied: "", notice: "" })
+    try {
+      const cli = await workspace.StatAsync("factory/__main__.py")
+      if (!current()) return
+      const available = cli.exists && !cli.isDir && localTerminal(props)
+      const options = [{ value: "copy", label: "Copy command" }, { value: "cancel", label: "Cancel" }]
+      if (available) options.unshift({ value: "open", label: "Open terminal" })
+      const choice = await dialog.SelectAsync({
+        title, options, value: "cancel",
+        body: details + "\nOnly run in a trusted Factory checkout.\n" + props.directory + "\n" + command,
+      })
+      if (!current() || (choice !== "open" && choice !== "copy")) return
+
+      // A repair or another operator may have changed the run while the dialog was open.
+      const fresh = await load(workspace, run.path)
+      if (!current()) return
+      if (!sameEvidence(run, fresh) || commandArgs(action, fresh, side)?.join(" ") !== args.join(" ")) {
+        update({ notice: "Run changed. Refresh and review it again.", needsRefresh: true })
+        return
+      }
+      if (choice === "copy") return copy(command)
+      const terminal = available && localTerminal(props)
+      if (!terminal) {
+        update({ notice: "Active workspace changed. Reopen Factory." })
+        return
+      }
+      // The CLI owns every prompt. Never type into this or an existing terminal.
+      let pty
+      try {
+        pty = terminal.Create({ directory: props.directory, cwd: props.directory, title, command: "python", args })
+      } catch (error) {
+        const fallback = await dialog.ConfirmAsync({
+          title: "Terminal unavailable", body: String(error) + "\n" + command, confirmLabel: "Copy command",
+        })
+        if (fallback && current()) copy(command)
+        return
+      }
+      layout.OpenPanel("terminal:main", { sessionId: props.sessionId, instance: pty.Id, pane: "bottom" })
+      update({ notice: "Continue in Terminal. Refresh when finished.", needsRefresh: true })
+    } catch (error) {
+      if (current()) update({ notice: String(error) })
+    } finally {
+      update({ launching: false })
+    }
   }
 
   ctx.AddCommand({
@@ -101,10 +180,7 @@ module.exports = plugin.defineWindow(ctx => {
             update({ history, side, copied: "" })
           },
           demo: () => copy("python -m factory demo .runs/queue-demo"),
-          land: () => {
-            const command = landingCommand(displayed(), state.side)
-            if (command && !state.busy) copy(command)
-          },
+          decide: action => decide(action, props),
           open: ext => {
             const run = displayed()
             if (!run?.round || state.busy) return

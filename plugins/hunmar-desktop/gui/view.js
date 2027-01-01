@@ -1,5 +1,5 @@
 const ui = require("@opencode/ui")
-const { canLand, summary } = require("./data")
+const { commandArgs, running, summary } = require("./data")
 
 /** @type {UiBoxProps} */
 const row = { w: "full", align: "center", gap: 8 }
@@ -20,20 +20,23 @@ function action(key, icon, text, onPress) {
   return ui.iconButton({ key, icon, label: text, help: text, onPress, size: "small" })
 }
 
-function progress(run) {
-  const passing = run.sides.A.passed || run.sides.B.passed
-  const stage = run.landed ? 4 : !passing ? 1 : run.reviewed && !run.warning ? 3 : 2
-  return ui.row({ ...row, gap: 5 }, ["Brief", "Checks", "Reviews", "Landing"].map((name, i) =>
-    ui.col({ grow: 1, w: 0, gap: 6 }, [
-      ui.box({ w: "full", h: 3, radius: 2,
-        fill: i < stage ? "status-success" : i === stage ? "accent" : "border-base" }),
-      ui.text(name, { size: 11, weight: "medium", color: i === stage ? "text-strong" : "text-weak" }),
-    ])))
+function phase(run) {
+  if (run.round < run.latestRound) return pill("Read-only", "info")
+  if (run.aborted) return pill("Aborted", "danger")
+  if (run.landed) return pill("Landed", "success")
+  const flow = run.flow
+  if (flow && (running(run) || flow.error)) {
+    const name = flow.phase[0].toUpperCase() + flow.phase.slice(1)
+    return flow.error ? pill(name + " failed", "danger") : pill(name + " · R" + flow.round, "info")
+  }
+  if (run.warning) return pill("Incomplete", "warning")
+  if (run.request) return pill("Changes requested", "warning")
+  if (run.reviewed) return pill("Human review", "info")
+  return pill(run.round ? "Awaiting reviews" : "Started", "info")
 }
 
 function rounds(state, actions, compact) {
   const { run, latest } = state
-  if (!latest.previous) return progress(run)
   const options = [latest.previous, latest].map(item => {
     const selected = item.round === run.round
     const historical = item.round !== latest.round
@@ -62,9 +65,9 @@ function candidate(side, run, selected, actions, compact) {
   const onPress = () => actions.change({ side })
   const status = item.passed === true ? pill("Passed", "success")
     : item.passed === false ? pill("Failed", "danger") : pill("Pending", "warning")
-  const lines = item.patch.split("\n")
-  const additions = lines.filter(line => line.startsWith("+") && !line.startsWith("+++ ")).length
-  const deletions = lines.filter(line => line.startsWith("-") && !line.startsWith("--- ")).length
+  const lines = item.proposal ? [] : item.patch.split("\n")
+  const additions = item.proposal?.additions ?? lines.filter(line => line.startsWith("+") && !line.startsWith("+++ ")).length
+  const deletions = item.proposal?.deletions ?? lines.filter(line => line.startsWith("-") && !line.startsWith("--- ")).length
   return ui.col({
     key: "candidate-" + side, role: "button", label: "Candidate " + side,
     focusable: true, onPress, selected, grow: 1, w: 0, gap: 10, pad: compact ? 9 : 13,
@@ -75,12 +78,25 @@ function candidate(side, run, selected, actions, compact) {
       ui.text(compact ? side : "Candidate " + side, title),
       ui.spacer(), status,
     ]),
-    ui.row({ ...row, gap: 6 }, [
-      ui.text(item.sha.slice(0, 12) || "—", { ...code, selectable: false, size: 11 }),
+    ui.row({ ...row, gap: compact ? 3 : 6 }, [
+      ui.text(item.sha.slice(0, compact ? 8 : 12) || "—", { ...code, selectable: false, size: 11, truncate: true, shrink: true }),
       ui.spacer(),
       ui.text("+" + additions, { size: 12, mono: true, color: "status-success" }),
       ui.text("−" + deletions, { size: 12, mono: true, color: "status-danger" }),
     ]),
+  ])
+}
+
+function riskSummary(side, proposal) {
+  const { files, findings, risks } = proposal
+  const counts = files + (files === 1 ? " file" : " files") + " · " +
+    findings + (findings === 1 ? " finding" : " findings")
+  const details = risks.length ? risks.slice(0, 6).join(" · ").slice(0, 300) : "No risk flags"
+  return ui.row({ ...row, align: "start" }, [
+    ui.icon(risks.length || findings ? "circle-exclamation" : "circle-check", {
+      color: risks.length || findings ? "status-warning" : "status-success", size: 15, mt: 1,
+    }),
+    ui.text(side + " · " + counts + " · " + details, { ...small, wrap: true, minW: 0, grow: 1 }),
   ])
 }
 
@@ -147,7 +163,7 @@ function evidence(state, actions) {
   ])
 }
 
-function footer(state, actions) {
+function footer(state, actions, compact) {
   const { run, side } = state
   if (run.round < run.latestRound) {
     return ui.col({ w: "full", gap: 8 }, [
@@ -157,18 +173,34 @@ function footer(state, actions) {
         w: "full", disabled: state.busy, onPress: () => actions.round(2) }),
     ])
   }
-  if (run.warning) return ui.text(run.warning, { ...body, color: "status-warning" })
+  if (run.aborted) return ui.text("Run closed. Evidence is available for review.", body)
   if (run.landed) return ui.text("Landed " + run.landed + " on " + run.branch, title)
-  if (!run.round) return ui.text("Run the builders, then check both changes and refresh.", body)
-  if (run.sides[side].passed === false) return ui.text("Checks failed. Inspect the log before sending this back.", body)
-  if (!canLand(run, side)) return ui.text("Two reviews of these commits are required.", body)
-  const findings = run.sides[side].reviews.some(review => review.bugs.length)
+  if (running(run)) return ui.text("Run in progress. Refresh to check the latest phase.", body)
+  if (run.warning) return ui.text(run.warning, { ...body, color: "status-warning" })
+  const available = key => !!commandArgs(key, run, side)
+  const advance = available("advance")
+  const decision = !advance && run.round > 0
+  const item = run.sides[side]
+  const hint = advance ? "Advancing runs models and generated code. Charges may apply."
+    : !item.passed ? "Checks failed. Inspect the log before deciding."
+    : item.reviews.some(review => review.bugs.length) ? "Verify findings before approving in Terminal."
+    : "Confirm the exact commit in Terminal to land locally."
+  /** @param {ButtonVariant} variant */
+  const button = (key, text, variant) => ui.button({
+    key, text, variant, grow: 1, disabled: state.busy || state.launching || state.needsRefresh || !available(key),
+    onPress: () => actions.decide(key),
+  })
+  const primary = decision ? button("land", "Approve " + side, "primary")
+    : button("advance", run.flow?.error ? "Resume run" : "Advance run", "primary")
+  const changes = available("changes") && button("changes", "Request changes", "neutral")
   return ui.col({ w: "full", gap: 8 }, [
-    ui.button({ key: "land", text: state.copied ? "Command copied" : "Copy landing command for " + side,
-      variant: "primary", icon: state.copied ? "check" : "copy", disabled: state.busy,
-      w: "full", onPress: actions.land }),
-    ui.text(findings ? "Verify the findings before approval in Terminal."
-      : "Run in Terminal to recheck and approve the exact commit.", { ...small, wrap: true }),
+    compact && changes && ui.row(row, [primary]),
+    ui.row(row, [
+      (!compact || !changes) && primary,
+      changes,
+      button("abort", "Abort", "outline"),
+    ]),
+    ui.text(state.notice || (state.copied ? "Command copied" : hint), { ...small, wrap: true }),
   ])
 }
 
@@ -215,14 +247,20 @@ function panel(state, width, actions) {
           ui.icon("branch", { size: 14, color: "icon-weak" }),
           ui.text(latest.branch, { ...small, truncate: true, shrink: true }),
           ui.text(latest.base.slice(0, 8), code), ui.spacer(),
-          run.round < run.latestRound ? pill("Read-only", "info")
-            : sameCommit ? pill("Same commit", "info")
-            : ui.text(run.round ? "Round " + run.round + " of 2" : "In progress", small),
+          phase(run),
         ]),
+        ui.text([
+          "Round " + (run.round || 1) + " of 2",
+          sameCommit && "Same commit",
+          !latest.previous && summary(run),
+        ].filter(Boolean).join(" · "), { ...small, wrap: true }),
+        run.flow?.error && ui.text(run.flow.error.slice(0, 500), { ...body, color: "status-danger" }),
+        run.request && ui.text("Requested for " + run.request.side + " · " + run.request.reason.slice(0, 500), body),
       ]),
-      run && rounds(state, actions, compact),
+      latest?.previous && rounds(state, actions, compact),
       run && run.round > 0 && ui.row({ w: "full", gap: 10 }, ["A", "B"].map(side =>
         candidate(side, run, state.side === side, actions, compact))),
+      run?.sides[state.side].proposal && riskSummary(state.side, run.sides[state.side].proposal),
       run && run.round > 0 && evidence(state, actions),
       run && run.reviewed && state.tab === "Changes" && ui.col({ w: "full", gap: 8 }, [
         ui.text("Review notes", title),
@@ -239,7 +277,7 @@ function panel(state, width, actions) {
       ]),
     ].filter(Boolean)),
     run && ui.divider(),
-    run && ui.col({ w: "full", px: pad, py: 14 }, [footer(state, actions)]),
+    run && ui.col({ w: "full", px: pad, py: 14 }, [footer(state, actions, compact)]),
   ])
 }
 

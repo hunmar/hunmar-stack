@@ -1,10 +1,11 @@
 // Only predefined evidence files under a shell-safe run name may be opened.
 const RUN = /^\.runs\/[A-Za-z0-9][A-Za-z0-9_.-]*(?:\/run)?$/
 const SIDES = ["A", "B"]
+const PHASES = ["planning", "building", "checking", "reviewing", "repairing", "proposing", "gate"]
 const LIMIT = 1024 * 1024
 const text = value => typeof value === "string" && value.trim().length > 0
 const sha = value => typeof value === "string" && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value)
-const emptySide = () => ({ sha: "", passed: null, patch: "", log: "", reviews: [] })
+const emptySide = () => ({ sha: "", passed: null, patch: "", log: "", reviews: [], proposal: null })
 
 async function discover(fs) {
   const found = []
@@ -66,11 +67,28 @@ function attachReviews(run, reports) {
   run.reviewed = true
 }
 
-function blankRound(path, round, latestRound) {
+function blankRound(path, round, latestRound, base) {
   return {
-    path, round, latestRound, landed: null,
+    path, round, latestRound, base, landed: null, aborted: false, request: null, flow: null,
     sides: { A: emptySide(), B: emptySide() }, reviewed: false, warning: "",
   }
+}
+
+function attachProposal(run, proposal) {
+  const count = value => Number.isSafeInteger(value) && value >= 0
+  if (proposal?.round !== run.round || proposal.base !== run.base || !run.reviewed) {
+    throw Error("Proposal does not match this review round")
+  }
+  for (const side of SIDES) {
+    const item = proposal.candidates?.[side]
+    const candidate = run.sides[side]
+    if (item?.sha !== candidate.sha || ![item.files, item.additions, item.deletions, item.findings].every(count)
+        || !Array.isArray(item.risks) || !item.risks.every(text)
+        || item.findings !== candidate.reviews.reduce((sum, review) => sum + review.bugs.length, 0)) {
+      throw Error("Stale or incomplete proposal for candidate " + side)
+    }
+  }
+  for (const side of SIDES) run.sides[side].proposal = proposal.candidates[side]
 }
 
 async function readRound(fs, run) {
@@ -95,6 +113,14 @@ async function readRound(fs, run) {
     }
     const reports = await read(fs, folder + "reviews.json", true)
     if (reports !== undefined) attachReviews(run, reports)
+    const request = await read(fs, folder + "request.json", true)
+    if (request !== undefined) {
+      if (run.round !== 1 || !SIDES.includes(request?.side) || !text(request.reason)
+          || request.sha !== run.sides[request.side].sha) throw Error("Change request mismatch")
+      run.request = request
+    }
+    const proposal = await read(fs, folder + "proposal.json", true)
+    if (proposal !== undefined) attachProposal(run, proposal)
   } catch (error) {
     run.warning = error.message || "Cannot load round evidence"
   }
@@ -104,24 +130,40 @@ async function readRound(fs, run) {
 // Previous evidence is optional and cannot change that gate in either direction.
 async function load(fs, path) {
   if (typeof path !== "string" || !RUN.test(path)) throw Error("Invalid run path")
-  const run = { ...blankRound(path, 0, 0), title: "", branch: "", base: "", previous: null }
+  const run = { ...blankRound(path, 0, 0, ""), title: "", branch: "", target: "", previous: null }
   try {
     const state = await read(fs, path + "/run.json")
-    if (!sha(state?.base) || !text(state.branch) || typeof state.title !== "string") {
+    if (!sha(state?.base) || !text(state.branch) || !text(state.repo) || typeof state.title !== "string") {
       throw Error("Invalid run metadata")
     }
     run.title = state.title
     run.branch = state.branch
+    run.target = state.repo // Compare metadata only. Never open this path or use it as the working directory.
     run.base = state.base
-    const landed = await read(fs, path + "/landed.json", true)
     if ((await fs.StatAsync(path + "/round-2")).exists) {
       run.round = run.latestRound = 2
-      run.previous = blankRound(path, 1, 2)
+      run.previous = blankRound(path, 1, 2, run.base)
     } else if ((await fs.StatAsync(path + "/round-1")).exists) {
       run.round = run.latestRound = 1
     }
     if (run.round) await readRound(fs, run)
     if (run.previous) await readRound(fs, run.previous)
+    const flow = await read(fs, path + "/flow.json", true)
+    if (flow !== undefined) {
+      if (!PHASES.includes(flow?.phase) || ![1, 2].includes(flow.round)
+          || !Array.isArray(flow.models) || flow.models.length !== 4 || !flow.models.every(text)
+          || !(flow.error === null || text(flow.error))) throw Error("Invalid workflow state")
+      run.flow = flow
+      if (flow.phase === "gate" && (flow.round !== run.round || !run.sides.A.proposal)) {
+        throw Error("Review gate requires a current proposal")
+      }
+    }
+    const landed = await read(fs, path + "/landed.json", true)
+    const aborted = await read(fs, path + "/aborted.json", true)
+    if (aborted !== undefined) {
+      if (aborted?.base !== run.base || landed !== undefined) throw Error("Abort record mismatch")
+      run.aborted = true
+    }
     if (landed !== undefined) {
       if (!run.round || !SIDES.includes(landed?.side) || landed.base !== run.base ||
           !sha(landed.sha) || landed.sha !== run.sides[landed.side].sha) {
@@ -135,16 +177,49 @@ async function load(fs, path) {
   return run
 }
 
+function running(run) {
+  return !!run.flow && run.flow.phase !== "gate" && !run.flow.error
+}
+
+// A valid command can survive a change to its target, proposal or reviews. Check
+// those separately before launching. History is never part of a current decision.
+function sameEvidence(run, fresh) {
+  return run.base === fresh.base && run.target === fresh.target && run.branch === fresh.branch
+    && run.title === fresh.title && run.round === fresh.round
+    && JSON.stringify(run.flow) === JSON.stringify(fresh.flow)
+    && JSON.stringify(run.request) === JSON.stringify(fresh.request)
+    && SIDES.every(side => {
+      const a = run.sides[side], b = fresh.sides[side]
+      return a.sha === b.sha && a.passed === b.passed && a.patch === b.patch && a.log === b.log
+        && JSON.stringify(a.reviews) === JSON.stringify(b.reviews)
+        && JSON.stringify(a.proposal) === JSON.stringify(b.proposal)
+    })
+}
+
+// Both the PTY and the optional copy action use this allowlist. Never interpolate
+// task text, model names, target directories or feedback into a command.
+function commandArgs(action, run, side) {
+  if (!run || run.warning || run.landed || run.aborted || running(run)
+      || ![0, 1, 2].includes(run.round) || run.round !== run.latestRound
+      || !sha(run.base) || typeof run.path !== "string" || !RUN.test(run.path)) return null
+  const args = ["-m", "factory", action, run.path]
+  if (action === "abort") return args
+  if (action === "advance") return run.request || !run.reviewed || run.flow?.error ? args : null
+  if (run.request || run.flow?.error || !run.round || !SIDES.includes(side)) return null
+  const item = run.sides[side]
+  if (!sha(item.sha) || typeof item.passed !== "boolean") return null
+  const allowed = action === "land" ? run.reviewed === true && item.passed
+    : action === "changes" && run.round === 1
+  return allowed ? [...args, side, "--expect-round", String(run.round), "--expect-sha", item.sha] : null
+}
+
 function canLand(run, side) {
-  return SIDES.includes(side) && run?.reviewed === true && !run.warning && !run.landed
-    && [1, 2].includes(run.round) && run.round === run.latestRound
-    && RUN.test(run.path) && run.sides[side].passed === true && sha(run.sides[side].sha)
+  return !!commandArgs("land", run, side)
 }
 
 function landingCommand(run, side) {
-  if (!canLand(run, side)) return ""
-  return "python -m factory land " + run.path + " " + side +
-    " --expect-round " + run.round + " --expect-sha " + run.sides[side].sha
+  const args = commandArgs("land", run, side)
+  return args ? "python " + args.join(" ") : ""
 }
 
 function summary(run) {
@@ -157,4 +232,4 @@ function summary(run) {
   return passing + " · " + count + (count === 1 ? " finding" : " findings")
 }
 
-module.exports = { discover, load, canLand, landingCommand, summary }
+module.exports = { discover, load, running, sameEvidence, commandArgs, canLand, landingCommand, summary }
