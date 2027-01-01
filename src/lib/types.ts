@@ -85,7 +85,6 @@ export interface RunSummary {
 
 export interface OpenCodeConfig {
   $schema?: string;
-  plugins?: string[];
   share?: string;
   experimental: {
     full_codemode: boolean;
@@ -119,6 +118,15 @@ export interface ChecksConfig {
   protected: string[];
 }
 
+export interface GitEnvironmentStatus {
+  isGitRepo: boolean;
+  branch: string;
+  head: string;
+  hasRemote: boolean;
+  remoteUrl: string;
+  ghInstalled: boolean;
+}
+
 export interface OverviewData {
   repoRoot: string;
   decisions: Record<string, string>;
@@ -127,6 +135,7 @@ export interface OverviewData {
   plugins: Record<string, string>;
   docs: Record<string, string>;
   runsRoot: string;
+  gitStatus?: GitEnvironmentStatus;
 }
 
 export interface VerificationResult {
@@ -186,7 +195,7 @@ export interface ScoredTrial {
   }>;
 }
 
-export type PullRequestLane = 'codex' | 'gemini' | 'opencode-v2' | 'paired-ab';
+export type PullRequestLane = 'codex' | 'opencode-v2' | 'paired-ab';
 
 export type PullRequestStatus =
   | 'draft'
@@ -212,3 +221,5 @@ export interface PullRequestItem {
   dismissedCount?: number;
   updatedAt: number;
 }
+
+
