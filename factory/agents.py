@@ -1,10 +1,13 @@
 """OpenCode v2 adapter. Each invocation gets a fresh session and private server."""
 
+import hashlib
 import json
 import subprocess
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
-from .project import ROOT, child_env
+from .project import ROOT, active, child_env, read, write
 
 
 def pair(fn, items):
@@ -43,18 +46,53 @@ def invoke(cwd, role, model, prompt, log):
     return read_reply(log.read_text(encoding="utf-8"))
 
 
-def build(run, models):
+def _inputs(model, prompt):
+    return {"model": model, "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()}
+
+
+def review_one(folder, entries, n, model, prompt, validate_review):
+    # A reviewer can finish while its peer fails. Reuse only a validated reply
+    # for the exact same packet, model and round.
+    resume = (folder.parent / "flow.json").is_file()
+    done = folder / f"judge-{n}.done.json"
+    inputs = _inputs(model, prompt)
+    cached = read(done) if resume and done.exists() else {}
+    if cached.get("inputs") == inputs:
+        report = cached["report"]
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            result = invoke(Path(tmp), "reviewer", model, prompt, folder / f"judge-{n}.jsonl")
+        report = json.loads(result)
+    validate_review(report, entries)
+    if resume:
+        write(done, dict(inputs=inputs, report=report))
+    return dict(model=model, report=report)
+
+
+def build(run, models, *, builders=(1, 2), resume=False):
+    active(run)
     if (run / "round-2").exists():
         raise ValueError("Two rounds exhausted. Start a new task.")
     prompt = (run / "brief.md").read_text(encoding="utf-8")
+    plan = run / "plan.md"
+    if plan.exists():
+        prompt += "\n## Implementation plan\n\n" + plan.read_text(encoding="utf-8")
     iteration = 2 if (run / "round-1").exists() else 1
 
     def worker(item):
         n, model = item
         feedback = run / f"feedback-{n}.md"
         extra = feedback.read_text(encoding="utf-8") if feedback.exists() else ""
+        message = prompt + "\n" + extra
         log = run / f"builder-{n}-{iteration}.jsonl"
-        invoke(run / f"builder-{n}", "builder", model, prompt + "\n" + extra, log)
+        done = log.with_suffix(".done.json")
+        inputs = _inputs(model, message)
+        if resume and done.exists() and read(done) == inputs:
+            return
+        invoke(run / f"builder-{n}", "builder", model, message, log)
+        if resume:
+            write(done, inputs)
 
-    pair(worker, enumerate(models, 1))
-    print("Inspect the builder directories. Run check when ready.")
+    pair(worker, ((n, model) for n, model in enumerate(models, 1) if n in builders))
+    if not resume:
+        print("Inspect the builder directories. Run check when ready.")

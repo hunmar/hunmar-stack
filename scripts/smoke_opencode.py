@@ -12,7 +12,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from factory import agents, pipeline, project
+from factory import flow, pipeline, project
+
+PLAN = "Clamp free slots and test a resize to fewer slots than active jobs."
 
 EDIT = """
 const path = file("scheduler.py")
@@ -26,10 +28,14 @@ def reply(request):
         if request.get("tools"):
             raise ValueError("Reviewer has tools")
         packet = request["messages"][-1]["content"]
-        labels = re.findall(r"## Candidate ([AB]) ([0-9a-f]{40})", packet)
+        labels = re.findall(r"## Candidate ([AB]) ([0-9a-f]{40}(?:[0-9a-f]{24})?)", packet)
         report = {side: dict(sha=sha, summary="Mock review", bugs=[]) for side, sha in labels}
         return {"content": json.dumps(report)}, "stop"
     if request["messages"][-1]["role"] == "user":
+        if PLAN not in request["messages"][-1]["content"]:
+            if request["model"] != "builder1" or request.get("tools"):
+                raise ValueError("Expected a tool-free planner and both builders to receive its plan")
+            return {"content": PLAN}, "stop"
         execute = dict(name="execute", arguments=json.dumps(dict(code=EDIT)))
         call = dict(index=0, id="call_1", type="function", function=execute)
         return {"tool_calls": [call]}, "tool_calls"
@@ -39,7 +45,11 @@ def reply(request):
 class Provider(BaseHTTPRequestHandler):
     def do_POST(self):
         request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        delta, reason = reply(request)
+        try:
+            delta, reason = reply(request)
+        except ValueError as exc:
+            self.send_error(400, str(exc))
+            return
         payload = ""
         for chunk in ({"role": "assistant", "content": ""}, delta, {}):
             choice = dict(index=0, delta=chunk, finish_reason=None if chunk else reason)
@@ -83,11 +93,17 @@ def exercise(tmp, url):
                 "commit", "-m", "Base fixture")
     run = tmp / "run"
     project.start(repo, example / "task.md", run)
-    agents.build(run, ["mock/builder1", "mock/builder2"])
-    if not all(entry["passed"] for entry in pipeline.check(run).values()):
+    base = project.clean_base(repo)
+    with project.writer(run):
+        proposal = flow.advance(run, ["mock/" + name for name in models])
+    folder, entries = pipeline.current(run)
+    if not all(entry["passed"] for entry in entries.values()):
         raise ValueError("Expected Code Mode to fix both checkouts")
-    pipeline.review(run, ["mock/judge1", "mock/judge2"])
-    print("PASS: two Code Mode edits, two blind reviews, no landing")
+    if (proposal != project.read(folder / "proposal.json") or proposal["round"] != 1
+            or project.read(run / "flow.json")["phase"] != "gate"
+            or (run / "landed.json").exists() or project.clean_base(repo) != base):
+        raise ValueError("Expected the first proposal to stop for human review without landing")
+    print("PASS: tool-free plan, two Code Mode edits, two blind reviews, no landing")
 
 
 if __name__ == "__main__":
