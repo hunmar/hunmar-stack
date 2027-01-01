@@ -1,4 +1,4 @@
-# Working across Codex, Gemini and OpenCode
+# Working across Codex and OpenCode
 
 Use [the PR workflow](../CONTRIBUTING.md) for repository work. Each
 contributor uses a separate branch and worktree. The PR description records
@@ -18,7 +18,7 @@ builder sessions use separate clones for the task they are given.
 ## Keep PRs focused
 
 Use a short-lived branch for one reversible change. Suggested names include
-`codex/queue-check`, `gemini/repair-ui`, `opencode/desktop-panel` and
+`codex/queue-check`, `opencode/desktop-panel` and
 `factory/paired-run`. Keep a single [PR template](../.github/PULL_REQUEST_TEMPLATE.md)
 for GitHub and the workbench. Record the exact base, tested commit and any
 overlap with another PR. When the base moves, integrate it on the topic

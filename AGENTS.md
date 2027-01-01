@@ -11,7 +11,7 @@ and run directories out of Git. Work with disposable fixtures in tests.
 
 ## Shared work
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md) before starting. Codex and Gemini
+Read [CONTRIBUTING.md](CONTRIBUTING.md) before starting. Codex and OpenCode
 coordinate through draft PRs. Check open work and the latest remote main
 before editing. Keep your work on its own branch, announce overlapping
 interfaces in the PR and hand off an exact tested commit to the owner.
