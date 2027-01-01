@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 import sys
 import tempfile
@@ -16,11 +17,21 @@ from factory import flow, pipeline, project
 
 PLAN = "Clamp free slots and test a resize to fewer slots than active jobs."
 
-EDIT = """
+TEST = shlex.join([sys.executable, "-B", "-m", "unittest",
+                   "test_scheduler.BatchTests.test_over_capacity_after_resize"])
+EDIT = f"""
+const before = await tools.shell({{ command: {json.dumps(TEST)} }})
+if (before.exitCode !== 1 || !before.output.includes("AssertionError")) throw Error(JSON.stringify(before))
 const path = file("scheduler.py")
 const source = await path.text()
-return await path.write(source.replace("waiting[:3]", "waiting[:max(0, 3 - running)]"))
+await path.write(source.replace("waiting[:3]", "waiting[:max(0, 3 - running)]"))
 """
+
+
+def tool_call(name, **args):
+    fn = dict(name=name, arguments=json.dumps(args))
+    call = dict(index=0, id="call_" + name, type="function", function=fn)
+    return {"tool_calls": [call]}, "tool_calls"
 
 
 def reply(request):
@@ -36,9 +47,17 @@ def reply(request):
             if request["model"] != "builder1" or request.get("tools"):
                 raise ValueError("Expected a tool-free planner and both builders to receive its plan")
             return {"content": PLAN}, "stop"
-        execute = dict(name="execute", arguments=json.dumps(dict(code=EDIT)))
-        call = dict(index=0, id="call_1", type="function", function=execute)
-        return {"tool_calls": [call]}, "tool_calls"
+        context = json.dumps(request["messages"])
+        if "<id>tdd</id>" not in context or "<id>empirical-research</id>" not in context:
+            raise ValueError("Missing native builder skills")
+        if "<id>arena</id>" in context:
+            raise ValueError("Factory operator skills leaked into the external project")
+        return tool_call("skill", id="tdd")
+    last = request["messages"][-1]
+    if last.get("tool_call_id") == "call_skill":
+        if "<skill_content" not in last["content"] or "# TDD Bug Fix" not in last["content"]:
+            raise ValueError("OpenCode did not return the TDD skill body")
+        return tool_call("execute", code=EDIT)
     return {"content": "Done"}, "stop"
 
 
@@ -97,13 +116,17 @@ def exercise(tmp, url):
     with project.writer(run):
         proposal = flow.advance(run, ["mock/" + name for name in models])
     folder, entries = pipeline.current(run)
+    for entry in entries.values():
+        source = run / f"builder-{entry['builder']}"
+        if project.git(source, "diff", "--name-only", base[0], entry["sha"]) != "scheduler.py":
+            raise ValueError("Expected only the fixture edit in the proposed commit")
     if not all(entry["passed"] for entry in entries.values()):
         raise ValueError("Expected Code Mode to fix both checkouts")
     if (proposal != project.read(folder / "proposal.json") or proposal["round"] != 1
             or project.read(run / "flow.json")["phase"] != "gate"
             or (run / "landed.json").exists() or project.clean_base(repo) != base):
         raise ValueError("Expected the first proposal to stop for human review without landing")
-    print("PASS: tool-free plan, two Code Mode edits, two blind reviews, no landing")
+    print("PASS: tool-free plan, both builders loaded tdd and reproduced the bug, fixes passed, blind reviews, no landing")
 
 
 if __name__ == "__main__":

@@ -36,6 +36,9 @@ def invoke(cwd, role, model, prompt, log):
     if isinstance(profile.get("plugins"), list):
         profile["plugins"] = [p for p in profile["plugins"] if p != "./plugins/hunmar-desktop"]
     agent = "factory-" + role
+    if role == "builder":
+        # Target clones can load the same skills without copying files into their diffs.
+        profile.setdefault("skills", []).append(str(ROOT / ".opencode/skills/engineering"))
     if role == "planner":
         # Constrain the built-in Plan agent only in this standalone process.
         agent = "plan"

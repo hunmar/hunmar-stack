@@ -144,17 +144,31 @@ class AdapterTest(unittest.TestCase):
                     command.assert_not_called()
                     confirm.assert_not_called()
 
-    def test_worker_omits_only_the_local_desktop_plugin(self):
+    def test_builder_gets_portable_skills_and_keeps_configured_sources(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(agents, "ROOT", Path(tmp)):
             root = Path(tmp)
-            profile = {"plugins": ["./plugins/hunmar-desktop", "example"], "experimental": {"subagent_depth": 10}}
+            profile = {"plugins": ["./plugins/hunmar-desktop", "example"], "skills": ["local"],
+                       "experimental": {"subagent_depth": 10}}
             project.write(root / "opencode.json", profile)
             with patch.object(agents.subprocess, "run") as run, patch.object(agents, "read_reply"):
                 run.return_value.returncode = 0
                 agents.invoke(root, "builder", "mock/worker", "task", root / "events.jsonl")
             worker = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
-            self.assertEqual(worker, dict(profile, plugins=["example"]))
+            self.assertEqual(worker, dict(profile, plugins=["example"],
+                                          skills=["local", str(root / ".opencode/skills/engineering")]))
             self.assertEqual(project.read(root / "opencode.json"), profile)
+
+    def test_review_and_plan_do_not_import_builder_skills(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(agents.subprocess, "run") as run, \
+                patch.object(agents, "read_reply"):
+            run.return_value.returncode = 0
+            for role in ("planner", "reviewer"):
+                agents.invoke(Path(tmp), role, "mock/one", "task", Path(tmp) / "events.jsonl")
+                profile = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+                self.assertNotIn("skills", profile)
+                agent = "plan" if role == "planner" else "factory-reviewer"
+                self.assertEqual(profile["agents"][agent]["permissions"],
+                                 [{"action": "*", "resource": "*", "effect": "deny"}])
 
     def test_native_plan_is_restricted_only_inside_the_worker(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(agents.subprocess, "run") as run, \

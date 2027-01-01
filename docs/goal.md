@@ -11,6 +11,12 @@ independent solutions, request one repair if needed, and personally approve
 the exact commit. Optimize for reliable changes and low review effort.
 Keep the CLI as the source of truth and the offline demo working.
 
+In OpenCode, use `@poteto-mode` for the next concrete task. Load
+`project-goals` to resolve an unclear outcome, `design-principles` for
+tradeoffs and `empirical-research` for questions a probe can settle.
+Use `verify-hunmar` on the changed surface. For a saved pair use
+`arena` on the current round. Leave the decision to me.
+
 ## Start with the current state
 
 Read AGENTS.md, CONTRIBUTING.md and .factory/. Fetch origin, inspect open PRs

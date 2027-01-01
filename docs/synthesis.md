@@ -1,8 +1,54 @@
-# When a second implementation earns its cost
+# Poteto skills in OpenCode Desktop
 
 Use one OpenCode session for a narrow change with a clear test. Compare
 designs when there is a decision to make. Build alternatives only when a
 prototype can settle it. The owner approves every landing.
+
+## Try the workflow
+
+In the hunmar-stack checkout, type `@` in Desktop’s composer. Select a
+skill with **Tab**, then describe the task. The selected skill appears
+as a chip. `@poteto-mode` chooses a playbook. `@hunmar` handles factory
+runs and owner handoff. You can also pick a specific skill directly.
+
+![Selecting poteto-mode in the OpenCode Desktop composer](images/skills.png)
+
+*OpenCode Desktop 2.7.0 on Linux with a scripted conversation and a
+fixture populated from the project’s skill descriptions.*
+
+| Select | Try this prompt |
+| --- | --- |
+| `@poteto-mode` | Trace the queue resize bug. Reproduce it with an existing test before proposing a change. |
+| `@project-goals` | Turn “make reviews faster” into a measurable outcome and a guardrail against missed defects. Identify missing baseline data. |
+| `@design-principles` | Should this fix use one session or two independent builds? Apply our decision files and name what could reverse the choice. |
+| `@empirical-research` | Design a five-task comparison. Measure owner minutes and unique confirmed defects. Do no paid work. |
+| `@verify-hunmar` | Exercise the offline demo in a fresh directory. Verify the failure after a resize and that the target did not move. |
+| `@interrogate` | Check the reported failure against the exact round and SHA. Separate contradictions from untested claims. |
+| `@reflect` | Find one recurring correction in this session. Suggest a test or one skill edit. Keep it a proposal. |
+
+## What came from Lauren Tan
+
+The [project skills](../.opencode/skills) include a small selection from
+[Tan’s pstack in cursor/plugins](https://github.com/cursor/plugins/tree/6806285baa693aa11896f68bdb1b9d12d54ff779/pstack/skills)
+with its [MIT notice](../.opencode/skills/LICENSE). No install or runtime
+fetch from Cursor is required.
+
+- **Upstream text.** `principle-subtract-before-you-add`,
+  `principle-attack-the-premise` and `principle-prove-it-works` keep the
+  original bodies. These and `tdd` allow OpenCode to offer them to the
+  model. The TDD port keeps owner-supplied checks intact.
+- **Local adaptations.** `poteto-mode`, `how`, `architect`, `arena`,
+  `interrogate` and `reflect` use OpenCode tools and the existing review
+  process. The factory owner controls spending, scope and landing.
+- **New project skills.** The [three skills Tan described](https://x.com/poteto/status/2137630422595231887)
+  are local implementations tied to the target’s existing `.factory/`
+  decisions. `verify-hunmar` applies the feature map idea to actual factory
+  commands and Desktop actions. `hunmar` connects these to saved runs.
+
+[How the builder profiles load skills](opencode.md#where-skills-come-from)
+explains which files follow a task into another project.
+
+## When a second implementation earns its cost
 
 This is our reading of Lauren Tan's work. Her [engineering checklist](https://x.com/poteto/status/2130046873268334977)
 starts with code structure, deterministic checks and short feedback loops.
@@ -10,8 +56,6 @@ Her [project report](https://x.com/poteto/status/2137749795133354178)
 describes a successful team configuration. It doesn't isolate the benefit
 of four models per task. The [earlier investigation](research.md) separates
 those observations from the five-stage thread.
-
-## Choose the smallest useful experiment
 
 | Question | What we took from the source | What to do here |
 | --- | --- | --- |
@@ -28,11 +72,12 @@ memory, automatic merging and a service for tracking decisions.
 
 ## Synthesize in OpenCode Desktop
 
-Open the factory checkout and ask OpenCode to use the **hunmar** project
-skill. For example, “Use hunmar to compare the current round in
-`.runs/resize`. Explain the strongest alternative and propose a decision.
-Leave the files and Git untouched.” The [skill](../.opencode/skills/hunmar/SKILL.md)
-is ordinary project Markdown. It adds no new model service or coordinator.
+After the [offline demo](desktop.md#first-run), select
+[`@arena`](../.opencode/skills/arena/SKILL.md) and ask “Compare
+`.runs/queue-demo/run`. Show the deciding case and the strongest
+objection. Leave the files and Git untouched.” The decisive input is
+four jobs running on three slots. Only the passing side dispatches zero
+jobs. The candidate letter changes between runs.
 
 1. Before building, choose three to six criteria that would change the
    outcome. Include an edge case, an existing behavior to preserve and a

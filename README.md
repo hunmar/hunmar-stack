@@ -7,6 +7,19 @@ logs and blind reviews. Only the owner can approve a local landing.
 
 [How to choose and synthesize](docs/synthesis.md) · [Self-hosted proof](docs/proof.md) · [OpenCode setup](docs/opencode.md) · [Desktop guide](docs/desktop.md)
 
+## Start with a skill
+
+Open this checkout in OpenCode Desktop. Type `@poteto` and press **Tab**
+to select **@poteto-mode**. Describe what you need, for example
+“Find why the queue starts jobs after a resize. Show a failing test
+before changing anything.” OpenCode loads the relevant skills on demand.
+
+For a working example, run the demo below and select **@arena**. Ask
+“Compare `.runs/queue-demo/run` against the brief. Show the deciding
+input and the strongest objection. Leave the files unchanged.”
+
+[Skill guide and sources](docs/synthesis.md) · [Native skill files](.opencode/skills)
+
 ## Choose the scope
 
 - **One clear fix.** Ask OpenCode to use the [hunmar skill](.opencode/skills/hunmar/SKILL.md).
