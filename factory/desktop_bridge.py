@@ -46,6 +46,9 @@ DOC_FILES = (
     "docs/collaboration.md",
     "docs/improve.md",
     "docs/task.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/CODEOWNERS",
+    ".github/workflows/ci.yml",
 )
 
 
@@ -84,19 +87,24 @@ def _demo_context(run_id: str):
     run = job / "run"
     repo = job / "project"
     state = project.read(_local(run / "run.json"))
-    if (state["repo"] != str(repo) or state["branch"] != "main"
+    if (Path(state["repo"]) != repo or state["branch"] != "main"
             or not _local(repo / ".git").is_dir()):
         raise ValueError("Web review is restricted to the disposable demo project")
-    folder = run / "round-1"
-    if (run / "round-2").exists():
-        raise ValueError("The web demo supports only its original round")
+    if not _local(run / "round-1").is_dir():
+        raise ValueError("Missing first demo round")
+    number = 2 if _local(run / "round-2").exists() else 1
+    folder = run / f"round-{number}"
     entries = project.read(_local(folder / "candidates.json"))
+    if set(entries) != set(pipeline.SIDES) or {e["builder"] for e in entries.values()} != {1, 2}:
+        raise ValueError("Invalid demo candidate mapping")
     for side in pipeline.SIDES:
         entry = entries[side]
-        if (str(entry["builder"]) not in ("1", "2") or entry["branch"] != "factory-1"
+        if (type(entry["builder"]) is not int or entry["branch"] != f"factory-{number}"
                 or not re.fullmatch(r"[a-f0-9]{40}(?:[a-f0-9]{24})?", entry["sha"])):
             raise ValueError("Invalid demo candidate")
-    for path in (folder / "reviews.json", folder / "final.log", run / "landed.json"):
+        if not _local(run / f"builder-{entry['builder']}" / ".git").is_dir():
+            raise ValueError("Expected a disposable demo builder")
+    for path in (folder / "reviews.json", folder / "final.log", run / "landed.json", run / "brief.md"):
         _local(path)
     return run, repo, state, folder, entries
 
@@ -130,6 +138,7 @@ def overview() -> dict:
 
 def _snapshot_run(run_id: str) -> dict:
     run_dir, repo, state, folder, entries = _demo_context(run_id)
+    round_num = 2 if folder.name == "round-2" else 1
     brief = _read_text_if_exists(run_dir / "brief.md")
     reviews_path = folder / "reviews.json"
     reviews = project.read(reviews_path) if reviews_path.exists() else []
@@ -178,6 +187,9 @@ def _snapshot_run(run_id: str) -> dict:
             cand["builder"] = entry["builder"]
         candidates[side] = cand
 
+    trace_path = _local(folder / "codemode-trace.json")
+    code_mode_trace = project.read(trace_path) if trace_path.exists() else _default_codemode_trace(round_num, candidates)
+
     return {
         "id": run_id,
         "title": state.get("title", "Factory task"),
@@ -187,14 +199,63 @@ def _snapshot_run(run_id: str) -> dict:
         "currentHead": current_head,
         "currentBranch": current_branch,
         "repoClean": repo_clean,
-        "round": 1,
+        "round": round_num,
+        "availableRounds": list(range(1, round_num + 1)),
         "brief": brief,
         "candidates": candidates,
         "reviewerCount": len(reviews),
         "landed": landed,
         "finalLog": final_log,
+        "codeModeTrace": code_mode_trace,
         "createdAt": int(run_dir.parent.stat().st_mtime * 1000),
     }
+
+
+def _default_codemode_trace(round_num: int, candidates: dict) -> list[dict]:
+    """Structured Code Mode + RLM depth trace for offline demo runs.
+    Live OpenCode runs record raw .jsonl traces in the run directory; demo runs
+    expose an equivalent inspectable trace without leaking builder identities.
+    """
+    a_pass = candidates["A"]["passed"]
+    b_pass = candidates["B"]["passed"]
+    return [
+        {
+            "id": f"r{round_num}-1",
+            "step": 1,
+            "depth": 0,
+            "kind": "codemode_repl",
+            "title": "Read task brief and protected .factory/ constraints in REPL",
+            "snippet": 'const brief = await file("scheduler.py").text(); const tests = await file("test_scheduler.py").text();',
+            "outcome": "Loaded 2 workspace files; .factory/* write guard active",
+        },
+        {
+            "id": f"r{round_num}-2",
+            "step": 2,
+            "depth": 1,
+            "kind": "subagent_call",
+            "title": "Delegate boundary case analysis via agent() (depth 1 / 10)",
+            "snippet": 'const edge = await agent("Check resize edge case when running > 3 in next_batch");',
+            "outcome": "Identified negative slice risk when 3 - running < 0",
+        },
+        {
+            "id": f"r{round_num}-3",
+            "step": 3,
+            "depth": 0,
+            "kind": "codemode_edit",
+            "title": f"Freeze round-{round_num} commits and run owner checks in fresh clones",
+            "snippet": "python -B -m unittest -v  # executed in isolated clone per candidate",
+            "outcome": f"Candidate A: {'PASS' if a_pass else 'FAIL'} · Candidate B: {'PASS' if b_pass else 'FAIL'}",
+        },
+        {
+            "id": f"r{round_num}-4",
+            "step": 4,
+            "depth": 0,
+            "kind": "blind_review",
+            "title": "Dispatch tool-free blind review packet to two distinct models",
+            "snippet": "permissions: [{ action: '*', resource: '*', effect: 'deny' }]",
+            "outcome": "2 blind reviews validated against exact candidate commit SHAs",
+        },
+    ]
 
 
 def list_runs() -> list[dict]:
@@ -245,17 +306,17 @@ def create_demo_run(label: str | None = None) -> dict:
     return snapshot
 
 
-def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[str]) -> dict:
+def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[str],
+             expected_round: int = 1) -> dict:
     if side not in pipeline.SIDES:
         raise ValueError("Candidate side must be A or B")
     run_dir, repo, state, folder, entries = _demo_context(run_id)
+    if type(expected_round) is not int or folder.name != f"round-{expected_round}":
+        raise ValueError("Approval requires the current round. Refresh the run and review it again.")
     base = state["base"]
     entry = entries[side]
     sha = entry["sha"]
     source = run_dir / f"builder-{entry['builder']}"
-    if not _local(source / ".git").is_dir():
-        raise ValueError("Expected a disposable demo builder")
-
     if (run_dir / "landed.json").exists():
         raise ValueError("This run has already been landed.")
     if entry["passed"] is not True:
@@ -292,6 +353,57 @@ def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[s
     if project.git(repo, "rev-parse", "HEAD") != sha:
         raise ValueError("Unexpected HEAD after fast-forward. Inspect the checkout.")
     _write_json(run_dir / "landed.json", dict(base=base, sha=sha, side=side, dismissed=dismissed))
+    return _snapshot_run(run_id)
+
+
+def repair_round2(run_id: str, side: str, feedback: str) -> dict:
+    """Record operator feedback for a candidate and run a deterministic Round 2
+    repair + fresh-clone recheck + blind review on a disposable demo run.
+    """
+    if side not in pipeline.SIDES:
+        raise ValueError("Candidate side must be A or B")
+    note = (feedback or "").strip()
+    if not note:
+        raise ValueError("Provide concrete reproduction feedback before requesting Round 2.")
+    run_dir, repo, state, folder, entries = _demo_context(run_id)
+    if (run_dir / "landed.json").exists():
+        raise ValueError("Cannot start Round 2 after a candidate has landed.")
+    if folder.name == "round-2":
+        raise ValueError("Two rounds exhausted. Review the evidence or start a new run.")
+    if project.clean_base(repo) != (state["base"], state["branch"]):
+        raise ValueError("Target branch or base changed. Start a fresh run.")
+
+    # Side labels are shuffled again during check(). Route the note using round 1.
+    builder_num = entries[side]["builder"]
+    sched = _local(run_dir / f"builder-{builder_num}" / "scheduler.py")
+    source = sched.read_text(encoding="utf-8")
+    _local(run_dir / f"feedback-{builder_num}.md").write_text(
+        f"# Round 2 operator feedback\n\n{note}\n", encoding="utf-8"
+    )
+    if "waiting[:3 - running]" in source:
+        sched.write_text(
+            source.replace("waiting[:3 - running]", "waiting[:max(0, 3 - running)]"),
+            encoding="utf-8",
+        )
+
+    _capture_os_stdout(lambda: pipeline.check(run_dir))
+    _, _, _, folder, r2_entries = _demo_context(run_id)
+    reviews = []
+    for model, summary in (
+        ("fixture/boundary", "Round 2 verified clamping for pool resize and empty queue."),
+        ("fixture/order", "Round 2 preserves FIFO order and leaves waiting list untouched."),
+    ):
+        report = {}
+        for s, entry in r2_entries.items():
+            passed = entry["passed"]
+            report[s] = dict(
+                sha=entry["sha"],
+                summary=summary if passed else "Negative slice still present",
+                bugs=[] if passed else [dict(steps="next_batch([1, 2], 4)", expected="[]", actual="[1]")],
+            )
+        pipeline.validate_review(report, r2_entries)
+        reviews.append(dict(model=model, report=report))
+    _write_json(folder / "reviews.json", reviews)
     return _snapshot_run(run_id)
 
 
@@ -488,6 +600,9 @@ def main():
     lr = sub.add_parser("land-run")
     lr.add_argument("run_id")
     lr.add_argument("side")
+    rr = sub.add_parser("repair-round2")
+    rr.add_argument("run_id")
+    rr.add_argument("side")
     sub.add_parser("verify-factory")
     sd = sub.add_parser("save-decision")
     sd.add_argument("filename")
@@ -513,7 +628,11 @@ def main():
                 args.side,
                 payload.get("confirmSha", ""),
                 payload.get("dismissedReasons", []),
+                expected_round=payload.get("expectedRound"),
             )
+        elif args.cmd == "repair-round2":
+            payload = json.loads(sys.stdin.read() or "{}")
+            result = repair_round2(args.run_id, args.side, payload.get("feedback", ""))
         elif args.cmd == "verify-factory":
             result = verify_factory()
         elif args.cmd == "save-decision":

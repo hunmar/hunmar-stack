@@ -121,7 +121,28 @@ async function createApp() {
       const dismissedReasons = Array.isArray(req.body?.dismissedReasons)
         ? req.body.dismissedReasons.filter((x: unknown): x is string => typeof x === 'string')
         : [];
-      const data = await runBridge(['land-run', runId, side], { confirmSha, dismissedReasons });
+      const expectedRound = req.body?.expectedRound;
+      if (expectedRound !== 1 && expectedRound !== 2) {
+        res.status(400).json({ error: 'Select a current review round before approving.' });
+        return;
+      }
+      const data = await runBridge(['land-run', runId, side], { confirmSha, dismissedReasons, expectedRound });
+      res.json(data);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
+  app.post('/api/runs/:id/repair', async (req, res) => {
+    try {
+      const runId = safeParam(req.params.id);
+      const side = req.body?.side === 'A' || req.body?.side === 'B' ? req.body.side : '';
+      if (!side) {
+        res.status(400).json({ error: 'Candidate side must be A or B.' });
+        return;
+      }
+      const feedback = typeof req.body?.feedback === 'string' ? req.body.feedback : '';
+      const data = await runBridge(['repair-round2', runId, side], { feedback });
       res.json(data);
     } catch (err) {
       res.status(400).json({ error: (err as Error).message });

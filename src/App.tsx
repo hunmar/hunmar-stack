@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  Command,
   FileCheck2,
   GitCompareArrows,
   GitFork,
   Menu,
   Moon,
+  PanelRight,
   Play,
   Plug,
   Scale,
@@ -13,7 +15,9 @@ import {
   X,
 } from 'lucide-react';
 import { CollaborationView } from './components/CollaborationView';
+import { CommandPalette, type PaletteAction } from './components/CommandPalette';
 import { DecideEnforceView } from './components/DecideEnforceView';
+import { DesktopInspectorRail } from './components/DesktopInspectorRail';
 import { DesktopPluginView } from './components/DesktopPluginView';
 import { ImproveTrialsView } from './components/ImproveTrialsView';
 import { OpenCodeView } from './components/OpenCodeView';
@@ -61,6 +65,8 @@ function getInitialView(): WorkbenchView {
 export function App() {
   const [view, setView] = useState<WorkbenchView>(getInitialView);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [inspectorOpen, setInspectorOpen] = useState(true);
   const [dark, setDark] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return window.localStorage.getItem('hunmar-theme') === 'dark';
@@ -71,6 +77,8 @@ export function App() {
   const [activeRun, setActiveRun] = useState<RunSnapshot | null>(null);
   const [loadingRun, setLoadingRun] = useState(true);
   const [creatingDemo, setCreatingDemo] = useState(false);
+  const [updatingRun, setUpdatingRun] = useState(false);
+  const busy = loadingRun || creatingDemo || updatingRun;
   const [verification, setVerification] = useState<VerificationResult | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -89,6 +97,17 @@ export function App() {
   useEffect(() => {
     window.scrollTo(0, 0);
   }, [view]);
+
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const refreshRuns = useCallback(async (selectId?: string) => {
     const { runs: list } = await api.listRuns();
@@ -117,7 +136,6 @@ export function App() {
           const snap = await api.getRun(listRes.runs[0].id);
           if (!cancelled) setActiveRun(snap);
         } else {
-          // Seed one deterministic offline demo run on first visit so the review gate is immediately inspectable.
           const demoSnap = await api.createDemoRun('queue');
           if (cancelled) return;
           setActiveRun(demoSnap);
@@ -136,7 +154,8 @@ export function App() {
     };
   }, []);
 
-  async function handleCreateDemo() {
+  const handleCreateDemo = useCallback(async () => {
+    if (busy) return;
     setCreatingDemo(true);
     setBannerError(null);
     try {
@@ -150,33 +169,54 @@ export function App() {
     } finally {
       setCreatingDemo(false);
     }
-  }
+  }, [busy]);
 
-  async function handleSelectRun(id: string) {
+  const handleSelectRun = useCallback(async (id: string) => {
+    if (busy) return;
     setLoadingRun(true);
     setBannerError(null);
     try {
       const snap = await api.getRun(id);
       setActiveRun(snap);
+      setView('review');
     } catch (err) {
       setBannerError((err as Error).message);
     } finally {
       setLoadingRun(false);
     }
-  }
+  }, [busy]);
 
-  async function handleLandCandidate(payload: {
-    side: 'A' | 'B';
-    confirmSha: string;
-    dismissedReasons: string[];
-  }) {
-    if (!activeRun) return;
-    const updated = await api.landRun(activeRun.id, payload);
-    setActiveRun(updated);
-    await refreshRuns(updated.id);
-  }
+  const handleLandCandidate = useCallback(
+    async (payload: { side: 'A' | 'B'; confirmSha: string; dismissedReasons: string[] }) => {
+      if (!activeRun || busy) return;
+      setUpdatingRun(true);
+      try {
+        const updated = await api.landRun(activeRun.id, { ...payload, expectedRound: activeRun.round });
+        setActiveRun(updated);
+        await refreshRuns(updated.id);
+      } finally {
+        setUpdatingRun(false);
+      }
+    },
+    [activeRun, busy, refreshRuns],
+  );
 
-  async function handleRunVerification() {
+  const handleRepairRound2 = useCallback(
+    async (payload: { side: 'A' | 'B'; feedback: string }) => {
+      if (!activeRun || busy) return;
+      setUpdatingRun(true);
+      try {
+        const updated = await api.repairRound2(activeRun.id, payload);
+        setActiveRun(updated);
+        await refreshRuns(updated.id);
+      } finally {
+        setUpdatingRun(false);
+      }
+    },
+    [activeRun, busy, refreshRuns],
+  );
+
+  const handleRunVerification = useCallback(async () => {
     setVerifying(true);
     setBannerError(null);
     try {
@@ -187,7 +227,7 @@ export function App() {
     } finally {
       setVerifying(false);
     }
-  }
+  }, []);
 
   async function handleSaveDecision(filename: string, content: string) {
     const nextOverview = await api.saveDecision(filename, content);
@@ -199,19 +239,73 @@ export function App() {
     setOverview(nextOverview);
   }
 
+  const paletteCommands = useMemo<PaletteAction[]>(
+    () => [
+      {
+        id: 'action-new-demo',
+        title: 'Start Offline Demo Run',
+        category: 'Factory Run',
+        keywords: 'demo queue split run new',
+        run: () => void handleCreateDemo(),
+      },
+      {
+        id: 'action-verify',
+        title: 'Run Owner Verification & Mutations',
+        category: 'Enforce',
+        keywords: 'unittest mutations verify check tests',
+        run: () => {
+          setView('decisions');
+          void handleRunVerification();
+        },
+      },
+      ...NAV_ITEMS.map((item) => ({
+        id: `nav-${item.id}`,
+        title: `Open ${item.label}`,
+        category: item.stage,
+        keywords: `${item.label} ${item.stage} ${item.id}`,
+        run: () => setView(item.id),
+      })),
+      {
+        id: 'toggle-inspector',
+        title: inspectorOpen ? 'Hide Desktop Inspector Rail' : 'Show Desktop Inspector Rail',
+        category: 'OpenCode Desktop',
+        keywords: 'inspector panel codemode rlm sidebar',
+        run: () => setInspectorOpen((prev) => !prev),
+      },
+      {
+        id: 'toggle-theme',
+        title: dark ? 'Switch to Light Mode' : 'Switch to Dark Mode',
+        category: 'Appearance',
+        keywords: 'theme light dark mode',
+        run: () => setDark((prev) => !prev),
+      },
+    ],
+    [dark, handleCreateDemo, handleRunVerification, inspectorOpen],
+  );
+
   const activeNav = NAV_ITEMS.find((item) => item.id === view) ?? NAV_ITEMS[0];
+  const depthCeiling = Number(overview?.opencode?.experimental?.subagent_depth ?? 10);
 
   return (
     <div className="min-h-screen flex overflow-x-clip bg-[#FAFAFA] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
       {/* Desktop Sidebar */}
       <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-y-auto lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
-        <div className="h-14 px-5 flex items-center border-b border-slate-200 dark:border-slate-800">
+        <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
           <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
             Hunmar Stack
           </span>
+          <button
+            type="button"
+            onClick={() => setPaletteOpen(true)}
+            aria-label="Open command palette"
+            className="inline-flex items-center gap-1 rounded-md border border-slate-200 dark:border-slate-700 px-2 py-1 text-[11px] font-mono text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <Command className="h-3 w-3" />
+            <span>K</span>
+          </button>
         </div>
 
-        <nav aria-label="Factory stages" className="flex-1 px-3 py-4 space-y-1">
+        <nav aria-label="Factory stages" className="px-3 py-4 space-y-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = view === item.id;
@@ -221,7 +315,7 @@ export function App() {
                 type="button"
                 onClick={() => setView(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors cursor-pointer ${
+                className={`w-full flex items-center justify-between gap-3 rounded-lg px-3 py-2 text-left text-sm transition-colors cursor-pointer ${
                   active
                     ? 'bg-slate-100 dark:bg-slate-800/90 text-slate-900 dark:text-white font-semibold'
                     : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/50 hover:text-slate-900 dark:hover:text-slate-200 font-medium'
@@ -240,10 +334,45 @@ export function App() {
           })}
         </nav>
 
-        <div className="border-t border-slate-200 dark:border-slate-800 p-4 space-y-3">
-          <div className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">
-            Human-gated local factory · Never pushes automatically
+        {/* Recent Runs Session Rail */}
+        <div className="flex-1 overflow-y-auto px-3 pt-2 pb-4 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="px-2 pb-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
+            Recent demo runs
           </div>
+          <div className="space-y-1">
+            {runs.slice(0, 6).map((run) => {
+              const isCurrent = activeRun?.id === run.id && view === 'review';
+              return (
+                <button
+                  key={run.id}
+                  type="button"
+                  disabled={busy}
+                  onClick={() => handleSelectRun(run.id)}
+                  className={`w-full text-left rounded-md px-2.5 py-2 transition-colors cursor-pointer ${
+                    isCurrent
+                      ? 'bg-slate-100/90 dark:bg-slate-800/80 text-slate-900 dark:text-slate-100'
+                      : 'text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                  }`}
+                >
+                  <div className="text-xs font-medium truncate">{run.title}</div>
+                  <div className="mt-0.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 truncate">
+                    R{run.round} · {run.landed ? `Landed ${run.landed.side}` : 'Pending SHA'}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="border-t border-slate-200 dark:border-slate-800 p-4 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => setInspectorOpen((prev) => !prev)}
+            className="hidden xl:inline-flex w-full items-center justify-center gap-2 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+          >
+            <PanelRight className="h-3.5 w-3.5" />
+            <span>{inspectorOpen ? 'Hide Inspector' : 'Show Inspector'}</span>
+          </button>
           <button
             type="button"
             onClick={() => setDark((prev) => !prev)}
@@ -299,7 +428,18 @@ export function App() {
                 );
               })}
             </nav>
-            <div className="border-t border-slate-200 dark:border-slate-800 p-4">
+            <div className="border-t border-slate-200 dark:border-slate-800 p-4 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileMenuOpen(false);
+                  setPaletteOpen(true);
+                }}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-md border border-slate-200 dark:border-slate-700 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300"
+              >
+                <Command className="h-3.5 w-3.5" />
+                <span>Command Palette</span>
+              </button>
               <button
                 type="button"
                 onClick={() => setDark((prev) => !prev)}
@@ -313,9 +453,8 @@ export function App() {
         </div>
       )}
 
-      {/* Main Viewport */}
+      {/* Center Viewport */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Top Bar: Breadcrumb on left + 1 Primary Action on right */}
         <header className="h-14 sticky top-0 z-20 flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#111827]/95 backdrop-blur-xs px-4 lg:px-8">
           <div className="flex items-center gap-3 min-w-0">
             <button
@@ -348,7 +487,7 @@ export function App() {
           <button
             type="button"
             onClick={handleCreateDemo}
-            disabled={creatingDemo}
+            disabled={busy}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="h-3.5 w-3.5" />
@@ -356,7 +495,7 @@ export function App() {
           </button>
         </header>
 
-        <main className="flex-1 p-4 lg:p-8 max-w-[1400px] w-full mx-auto">
+        <main className="flex-1 p-4 lg:p-8 max-w-[1360px] w-full mx-auto">
           {bannerError && (
             <div
               role="alert"
@@ -375,13 +514,18 @@ export function App() {
 
           {view === 'review' && (
             <ReviewLandView
+              key={activeRun && [activeRun.id, activeRun.round, activeRun.candidates.A.sha, activeRun.candidates.B.sha].join('/')}
               runs={runs}
               activeRun={activeRun}
+              busy={busy}
               loadingRun={loadingRun}
               creatingDemo={creatingDemo}
+              depthCeiling={depthCeiling}
+              onNavigate={setView}
               onSelectRun={handleSelectRun}
               onCreateDemo={handleCreateDemo}
               onLandCandidate={handleLandCandidate}
+              onRepairRound2={handleRepairRound2}
             />
           )}
 
@@ -401,11 +545,29 @@ export function App() {
 
           {view === 'desktop-plugin' && <DesktopPluginView overview={overview} />}
 
-          {view === 'collaboration' && <CollaborationView overview={overview} />}
+          {view === 'collaboration' && (
+            <CollaborationView overview={overview} activeRun={activeRun} />
+          )}
 
           {view === 'improve' && <ImproveTrialsView />}
         </main>
       </div>
+
+      {/* Right Contextual OpenCode Desktop Inspector Rail */}
+      <DesktopInspectorRail
+        open={inspectorOpen}
+        overview={overview}
+        activeRun={activeRun}
+        onClose={() => setInspectorOpen(false)}
+        onNavigate={setView}
+      />
+
+      {/* Global Command Palette (⌘K / Ctrl+K) */}
+      <CommandPalette
+        open={paletteOpen}
+        commands={paletteCommands}
+        onClose={() => setPaletteOpen(false)}
+      />
     </div>
   );
 }

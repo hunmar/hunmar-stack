@@ -15,6 +15,16 @@ builder sessions use separate clones for the task they are given.
 | Native panel | `plugins/hunmar-desktop/gui/` reads `.runs/` via the workspace API. Changes to evidence formats need coordinated reader and writer tests. | `node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs` and the [Desktop demo](desktop.md) |
 | Optional web app | `src/` calls `server.ts`, which invokes `factory/desktop_bridge.py`. Only disposable demo targets are supported in the browser. | `npm ci`, `npm run lint`, `npm test`, `npm run build` |
 
+## Keep PRs focused
+
+Use a short-lived branch for one reversible change. Suggested names include
+`codex/queue-check`, `gemini/repair-ui`, `opencode/desktop-panel` and
+`factory/paired-run`. Keep a single [PR template](../.github/PULL_REQUEST_TEMPLATE.md)
+for GitHub and the workbench. Record the exact base, tested commit and any
+overlap with another PR. When the base moves, integrate it on the topic
+branch and rerun both `verify` and `verify-workbench`. The owner decides
+what to merge. A proposed PR or green CI result never enables auto-merge.
+
 ## Hand off a review
 
 1. Fetch the latest base. Identify any overlapping PRs. Agree on the input

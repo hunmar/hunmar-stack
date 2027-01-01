@@ -30,8 +30,13 @@ export const api = {
       body: JSON.stringify({ label }),
     }),
   getRun: (id: string) => request<RunSnapshot>(`/api/runs/${encodeURIComponent(id)}`),
-  landRun: (id: string, payload: { side: 'A' | 'B'; confirmSha: string; dismissedReasons: string[] }) =>
+  landRun: (id: string, payload: { side: 'A' | 'B'; expectedRound: number; confirmSha: string; dismissedReasons: string[] }) =>
     request<RunSnapshot>(`/api/runs/${encodeURIComponent(id)}/land`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  repairRound2: (id: string, payload: { side: 'A' | 'B'; feedback: string }) =>
+    request<RunSnapshot>(`/api/runs/${encodeURIComponent(id)}/repair`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),

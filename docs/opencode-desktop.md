@@ -35,6 +35,24 @@ the Desktop example because each run assigns A and B at random.*
 | Desktop Plugin and Collaboration | Inspect plugin source and draft a handoff to paste into a PR. No messages are sent. |
 | Skill Trials | Prepare paired prompts and score blind choices. Trial files live in the OS temp directory. See [the trial protocol](improve.md). |
 
+## Try a repair
+
+1. In **Review & Land**, select the candidate with failed checks. Inspect
+   the log and reproduce the negative slice with four running jobs.
+2. Choose **Send Back for Round 2 Repair**. Write what you observed, then
+   run the repair. In the offline demo a script clamps free slots to zero.
+   The Code Mode trace illustrates what a live session might do.
+3. Both checkouts run through checks again and receive fresh fixture
+   reviews. The labels are shuffled, so the same letter can point to a
+   different commit. Inspect the new round before approving anything.
+   The repair itself leaves the demo's main branch unchanged.
+
+Use **Ctrl+K** or **Cmd+K** to search the workbench commands. The inspector
+shows details about the current demo. For a real repair follow the
+[CLI instructions](../README.md#run-a-real-task).
+
+## Local access and approvals
+
 The workbench binds to loopback and uses the [Python bridge](../factory/desktop_bridge.py).
 Keep it on a trusted single-user machine. Local processes can access the API.
 Do not forward the port, publish the server or put provider keys in project

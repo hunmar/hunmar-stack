@@ -29,7 +29,8 @@ jobs:
         run: python -B -m unittest discover -s tests -v
       - name: Check five deliberate regressions
         run: python -B examples/queue/mutations.py
-  workbench:
+
+  verify-workbench:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
