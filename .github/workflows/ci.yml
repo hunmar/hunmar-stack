@@ -1,0 +1,26 @@
+name: Verify factory
+on:
+  push:
+  pull_request:
+  merge_group:
+permissions:
+  contents: read
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - name: Exercise the factory and approval gates
+        run: python -B -m unittest discover -s tests -v
+      - name: Check five deliberate regressions
+        run: python -B examples/queue/mutations.py

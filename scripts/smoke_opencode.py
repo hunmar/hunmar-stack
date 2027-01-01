@@ -1,0 +1,98 @@
+"""Exercise the real OpenCode CLI with a scripted local model on Linux or macOS."""
+
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from factory import agents, pipeline, project
+
+EDIT = """
+const path = file("scheduler.py")
+const source = await path.text()
+return await path.write(source.replace("waiting[:3]", "waiting[:max(0, 3 - running)]"))
+"""
+
+
+def reply(request):
+    if request["model"].startswith("judge"):
+        if request.get("tools"):
+            raise ValueError("Reviewer has tools")
+        packet = request["messages"][-1]["content"]
+        labels = re.findall(r"## Candidate ([AB]) ([0-9a-f]{40})", packet)
+        report = {side: dict(sha=sha, summary="Mock review", bugs=[]) for side, sha in labels}
+        return {"content": json.dumps(report)}, "stop"
+    if request["messages"][-1]["role"] == "user":
+        execute = dict(name="execute", arguments=json.dumps(dict(code=EDIT)))
+        call = dict(index=0, id="call_1", type="function", function=execute)
+        return {"tool_calls": [call]}, "tool_calls"
+    return {"content": "Done"}, "stop"
+
+
+class Provider(BaseHTTPRequestHandler):
+    def do_POST(self):
+        request = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        delta, reason = reply(request)
+        payload = ""
+        for chunk in ({"role": "assistant", "content": ""}, delta, {}):
+            choice = dict(index=0, delta=chunk, finish_reason=None if chunk else reason)
+            data = dict(id="chatcmpl-test", object="chat.completion.chunk", created=1700000000,
+                        model=request["model"], choices=[choice])
+            payload += "data: " + json.dumps(data) + "\n\n"
+        payload += "data: [DONE]\n\n"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload.encode())
+
+
+def exercise(tmp, url):
+    models = ["builder1", "builder2", "judge1", "judge2"]
+    config = dict(update="disable", providers={"mock": {
+        "name": "Local mock", "env": ["MOCK_API_KEY"],
+        "package": "@opencode/ai/providers/openai-compatible",
+        "settings": {"baseURL": url + "/v1", "apiKey": "dummy"},
+        "models": {name: {"name": name} for name in models},
+    }})
+    config_dir = tmp / "home/.config/opencode"
+    config_dir.mkdir(parents=True)
+    project.write(config_dir / "opencode.json", config)
+    path = os.environ["PATH"]
+    os.environ.clear()
+    os.environ.update(HOME=str(tmp / "home"), PATH=path, MOCK_API_KEY="dummy",
+                      OPENCODE_DISABLE_AUTOUPDATE="1", OPENCODE_DISABLE_MODELS_FETCH="1",
+                      OPENCODE_MODELS_URL=url + "/models.json", OPENCODE_DISABLE_FFF="1",
+                      OPENCODE_DISABLE_CLAUDE_CODE="1")
+    example = project.ROOT / "examples/queue"
+    repo = shutil.copytree(example / "project", tmp / "project")
+    project.git(repo, "init", "-b", "main")
+    project.init(repo, [["{python}", "-B", "-m", "unittest", "-v"]], ["test_scheduler.py"])
+    project.git(repo, "add", "-A")
+    project.git(repo, "-c", "user.name=Mock", "-c", "user.email=mock@localhost",
+                "commit", "-m", "Base fixture")
+    run = tmp / "run"
+    project.start(repo, example / "task.md", run)
+    agents.build(run, ["mock/builder1", "mock/builder2"])
+    if not all(entry["passed"] for entry in pipeline.check(run).values()):
+        raise ValueError("Expected Code Mode to fix both checkouts")
+    pipeline.review(run, ["mock/judge1", "mock/judge2"])
+    print("PASS: two Code Mode edits, two blind reviews, no landing")
+
+
+if __name__ == "__main__":
+    if not shutil.which("opencode"):
+        sys.exit("Put OpenCode 2.7.0 on PATH first")
+    with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), Provider) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        try:
+            exercise(Path(directory).resolve(), f"http://127.0.0.1:{server.server_port}")
+        finally:
+            server.shutdown()

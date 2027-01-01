@@ -1,0 +1,76 @@
+# OpenCode v2 for hunmar-stack
+
+The reference version is [OpenCode 2.7.0](https://github.com/anomalyco/opencode/releases/tag/v2.7.0).
+Use its release binary or the v2 npm package. Verify the version before
+starting. Experimental configuration can change between releases.
+
+```sh
+npm install -g @opencode/cli@2.7.0
+opencode --version
+opencode debug config --standalone
+python -B scripts/smoke_opencode.py
+```
+
+Run these from the factory root. The optional smoke test targets Linux and
+macOS. It starts a loopback server with a dummy key and a temporary home.
+Two real OpenCode sessions use the Code Mode file API to fix the same bug,
+and two tool-free review sessions return fixture judgments. This tests
+the integration. It cannot measure the quality of a model or its reasoning.
+
+For live work, connect your provider with `opencode auth login`, then use
+`opencode models` to select available IDs. The factory does not provision
+an account or choose a paid model. Configure providers outside the target
+project so reviewers in temporary directories can use them too.
+
+```sh
+# Replace the example IDs with the IDs shown by opencode models.
+export BUILDER_1='provider/model-one'
+export BUILDER_2='provider/model-two'
+export REVIEWER_1='provider/model-three'
+export REVIEWER_2='provider/model-four'
+```
+
+For the closest match to the source workflow use four different models.
+Reviewers must use different provider/model strings. Two reasoning variants
+of one model count as the same. Aliases across providers cannot be detected.
+Builders can share a model in separate sessions.
+
+## What runs
+
+[opencode.json](../opencode.json) is passed via `OPENCODE_CONFIG_CONTENT`
+for each `opencode run --standalone` process. This replaces that environment
+variable for that invocation. OpenCode can still load user, project and
+managed settings. We send the prompt on stdin, set a fixed title to avoid
+a separate title generation call, and capture JSON events and stderr.
+The adapter never passes `--auto`. A permission prompt in a noninteractive
+run may be rejected. Inspect the log before granting any additional access.
+
+| Setting | Why it is here |
+| --- | --- |
+| `full_codemode` | Exposes the Code Mode runtime and file API to the builder. |
+| `codemode_repl` | Keeps intermediate variables across calls within the session. |
+| `codemode_agents` | Makes `agent()` and `llm()` available for smaller questions. |
+| `experimental.subagent_depth: 10` | Limits nested subagent generations, including Code Mode agent calls. |
+| `todo`, `artifacts`, `side_threads` | Enables work tracking, artifact support and side threads where the client supports them. |
+
+The recursive approach is to keep large inputs in the REPL, narrow them
+with code, hand a smaller question to a child when useful, and check
+the result against the source. For example, group test failures by module,
+give a child one distinct failure and its stack trace, then rerun the
+minimal reproduction. Stop splitting when the child would see the same
+problem as the parent.
+
+**Depth 10 is a ceiling.** OpenCode v2.7.0 has no separate `rlm_depth`
+option. The default is two. The limit does not force recursion or cap total
+model calls, sibling count, tokens or spend. A builder gets 60 steps and
+the adapter waits up to 30 minutes per process. Set spend limits with the
+provider. Start with a small task and inspect usage before trying deep
+delegation. The reviewer profile denies tools and judges only the packet.
+Session sharing is disabled. This profile does not enable global home
+memory or cross-session indexing.
+
+Upstream references for this version:
+[flag registry](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/schema/src/config/flag.ts),
+[experimental schema](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/schema/src/config/experimental.ts),
+[depth check](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/core/src/session/subagent-depth.ts),
+[Code Mode agent calls](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/core/src/tool/plugin/codemode-agents.ts).
