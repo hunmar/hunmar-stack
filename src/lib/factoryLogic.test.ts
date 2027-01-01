@@ -9,6 +9,7 @@ import {
   filterCodeModeTrace,
   filterPaletteCommands,
   parseUnifiedDiff,
+  saveDraftQueue,
   slugifyBranchName,
   summarizeCodeModeTrace,
   summarizePatchStats,
@@ -245,6 +246,22 @@ test('slugifyBranchName maps collaboration lanes to clean topic branch prefixes'
   assert.equal(slugifyBranchName('   ', 'paired-ab'), 'factory/scoped-change');
 });
 
+test('a stale queue cannot restore deleted drafts or overwrite retired drafts', () => {
+  const retired = { id: 'retired', lane: 'archived' };
+  const before = JSON.stringify([retired, { id: 'removed' }]);
+  let stored = before;
+  const storage = {
+    getItem: () => stored,
+    setItem: (_key: string, value: string) => { stored = value; },
+  };
+  assert.equal(saveDraftQueue(storage, 'queue', before, JSON.stringify([retired])), true);
+  assert.equal(saveDraftQueue(storage, 'queue', before, before), false);
+  assert.deepEqual(JSON.parse(stored), [retired]);
+  stored = '[]';
+  assert.equal(saveDraftQueue(storage, 'queue', before, before), false);
+  assert.equal(stored, '[]');
+});
+
 test('Codex handoffs keep the scoped check in the review body and quote each path', () => {
   const draft = {
     title: "Handle workers' status",
@@ -263,6 +280,10 @@ test('Codex handoffs keep the scoped check in the review body and quote each pat
   assert.match(packet.prBody, /npm test/);
   assert.doesNotMatch(packet.gitCommands, /npm test/);
   assert.match(packet.gitCommands, /'src\/a b.ts' 'src\/c.ts'/);
+  const paths = ['src/a,b.ts', 'src/with space,c.ts'];
+  const saved = JSON.parse(JSON.stringify({ ...draft, paths, slice: paths.join(', ') }));
+  const command = buildPullRequestPacket(saved).gitCommands.split('\n').find((line) => line.includes(' add -- '));
+  assert.equal(command, "git --literal-pathspecs add -- 'src/a,b.ts' 'src/with space,c.ts'");
   assert.match(packet.ghCommand, /gh pr create --draft/);
   assert.doesNotMatch(packet.gitCommands, /^git (push|commit)/m);
   assert.ok(packet.ghCommand.includes("--title 'Handle workers'\\'' status'"));

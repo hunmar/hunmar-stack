@@ -12,6 +12,7 @@ import {
 import {
   buildHandoffBrief,
   buildPullRequestPacket,
+  saveDraftQueue,
   slugifyBranchName,
 } from '../lib/factoryLogic';
 import type {
@@ -40,7 +41,7 @@ const OWNERSHIP_ROWS = [
     slice: 'Owner Decisions',
     paths: '.factory/*.md, .factory/checks.json',
     primary: 'Human Owner only',
-    gate: 'Protected via CODEOWNERS and factory check protected-path guard',
+    gate: 'Protected by factory checks. GitHub review rules require separate setup.',
   },
   {
     slice: 'OpenCode v2 Profile',
@@ -153,24 +154,20 @@ function createSeedQueue(): PullRequestItem[] {
   ];
 }
 
-function loadInitialQueue(): PullRequestItem[] {
-  if (typeof window === 'undefined') return createSeedQueue();
+function loadInitialQueue() {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createSeedQueue();
-    const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed)) {
-      return parsed as PullRequestItem[];
-    }
+    const items = raw === null ? createSeedQueue() : JSON.parse(raw);
+    if (Array.isArray(items)) return { raw, items: items as PullRequestItem[] };
   } catch {
-    // Fall back to seed items on corrupted local storage
+    // Keep storage untouched when it is unavailable or unreadable.
   }
-  return createSeedQueue();
+  return { raw: null, items: createSeedQueue() };
 }
 
 export function CollaborationView({ overview, activeRun }: CollaborationViewProps) {
   const [activeTab, setActiveTab] = useState<'queue' | 'compose' | 'rules'>('queue');
-  const [queue, setQueue] = useState<PullRequestItem[]>(loadInitialQueue);
+  const [{ raw, items: queue }, setQueue] = useState(loadInitialQueue);
   const [selectedPrId, setSelectedPrId] = useState<string>(() => queue[0]?.id ?? '');
   const [laneFilter, setLaneFilter] = useState<'all' | PullRequestLane>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -201,12 +198,28 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
   const [selectedRuleFile, setSelectedRuleFile] = useState<string>(REPO_RULE_FILES[0]);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(queue));
-    } catch {
-      // Ignore storage quota errors
+    function syncQueue(event: StorageEvent) {
+      if (event.key === STORAGE_KEY || event.key === null) setQueue(loadInitialQueue());
     }
-  }, [queue]);
+    window.addEventListener('storage', syncQueue);
+    return () => window.removeEventListener('storage', syncQueue);
+  }, []);
+
+  function updateQueue(items: PullRequestItem[]) {
+    const next = JSON.stringify(items);
+    try {
+      if (!saveDraftQueue(window.localStorage, STORAGE_KEY, raw, next)) {
+        setQueue(loadInitialQueue());
+        setImportNotice('Another tab changed the queue. Review the updated drafts and retry your edit.');
+        return false;
+      }
+    } catch {
+      setImportNotice('Could not save the queue in this browser.');
+      return false;
+    }
+    setQueue({ raw: next, items });
+    return true;
+  }
 
   // Preserve old drafts in storage without generating commands for retired lanes.
   const activeQueue = useMemo(
@@ -230,6 +243,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
         title: selectedPr.title,
         owner: selectedPr.lane,
         slice: selectedPr.slice,
+        paths: selectedPr.paths,
         goal: selectedPr.goal,
         evidence: selectedPr.evidence,
         scope: selectedPr.scope,
@@ -245,16 +259,20 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
   }, [selectedPr]);
 
   const composerDraft = useMemo(
-    () => ({
-      title,
-      owner,
-      slice,
-      goal,
-      evidence,
-      scope,
-      criteria: criteriaText.split('\n'),
-      checkCommand,
-    }),
+    () => {
+      const paths = (slice.trim() || 'factory/').split('\n').map((path) => path.trim()).filter(Boolean);
+      return {
+        title,
+        owner,
+        slice: paths.join(', '),
+        paths,
+        goal,
+        evidence,
+        scope,
+        criteria: criteriaText.split('\n'),
+        checkCommand,
+      };
+    },
     [title, owner, slice, goal, evidence, scope, criteriaText, checkCommand],
   );
 
@@ -272,25 +290,21 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
   }
 
   function handleUpdateStatus(id: string, status: PullRequestStatus) {
-    setQueue((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, status, updatedAt: Date.now() } : item)),
+    updateQueue(
+      queue.map((item) => (item?.id === id ? { ...item, status, updatedAt: Date.now() } : item)),
     );
   }
 
   function handleUpdateHandoffNote(id: string, handoffNote: string) {
-    setQueue((prev) =>
-      prev.map((item) => (item.id === id ? { ...item, handoffNote, updatedAt: Date.now() } : item)),
+    updateQueue(
+      queue.map((item) => (item?.id === id ? { ...item, handoffNote, updatedAt: Date.now() } : item)),
     );
   }
 
   function handleDeletePr(id: string) {
-    setQueue((prev) => {
-      const next = prev.filter((item) => item.id !== id);
-      if (selectedPrId === id) {
-        setSelectedPrId(next[0]?.id ?? '');
-      }
-      return next;
-    });
+    if (updateQueue(queue.filter((item) => item?.id !== id)) && selectedPrId === id) {
+      setSelectedPrId('');
+    }
   }
 
   function handleImportLandedRun() {
@@ -329,7 +343,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       updatedAt: Date.now(),
     };
 
-    setQueue((prev) => [newItem, ...prev]);
+    if (!updateQueue([newItem, ...queue])) return;
     setSelectedPrId(newItem.id);
     setImportNotice(`Imported landed run ${activeRun.id} (${landed.sha.slice(0, 12)}) into the PR queue.`);
   }
@@ -342,7 +356,8 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       title: cleanTitle,
       branch: slugifyBranchName(cleanTitle, owner),
       lane: owner,
-      slice: slice.trim() || 'factory/',
+      slice: composerDraft.slice,
+      paths: composerDraft.paths,
       status: 'draft',
       goal: goal.trim() || 'Deliver a reliable, reversible change verified by owner checks.',
       evidence: evidence.trim() || 'Reproduced baseline behavior locally before editing.',
@@ -357,7 +372,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       handoffNote: 'Queued from Compose Brief & PR. Verify owner checks locally before opening PR.',
       updatedAt: Date.now(),
     };
-    setQueue((prev) => [newItem, ...prev]);
+    if (!updateQueue([newItem, ...queue])) return;
     setSelectedPrId(newItem.id);
     setLaneFilter('all');
     setActiveTab('queue');
@@ -756,10 +771,10 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
 
                 <label className="block space-y-1">
                   <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                    Target paths
+                    Target paths (one per line)
                   </span>
-                  <input
-                    type="text"
+                  <textarea
+                    rows={2}
                     value={slice}
                     onChange={(e) => setSlice(e.target.value)}
                     className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs font-mono text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
