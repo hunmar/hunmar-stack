@@ -19,7 +19,7 @@ how to run the command. You make the final decision in Terminal.
 
 The panel works without Node. For side-by-side practice reviews, settings,
 skill trials and team handoffs, start the [optional workbench](docs/opencode-desktop.md)
-with `npm ci` and `npm run dev`, then use `/workbench` in Desktop.
+separately with `npm ci` and `npm run dev`.
 
 [Desktop setup and screenshots](docs/desktop.md) · [Working with Codex and OpenCode](CONTRIBUTING.md)
 

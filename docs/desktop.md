@@ -35,8 +35,9 @@ and the offline queue demo. Candidate letters are randomized at each check.*
 5. Select either candidate and inspect **Changes**, **Checks** and
    **Reviews**. The open-file icon opens the full patch, log or review
    file. Use the full files before approving a change. The panel previews
-   the first 100 patch lines, last 6,000 log characters and excerpts from
-   each review. A file over 1 MiB disables the landing shortcut.
+   patches with Desktop's native split diff viewer, the last 6,000 log characters
+   and excerpts from each review. Use the full file for binary changes and
+   any preview the host cannot render. A file over 1 MiB disables the landing shortcut.
 6. **Approve A** or **Approve B** opens a dialog for the selected passing
    commit. Inspect the pinned command. In a writable local session, choose
    **Open terminal**. **Copy command** also works when the native terminal
@@ -57,10 +58,6 @@ local server, the same action offers either opening Terminal or copying
 the command. Copying alone leaves the target and the run unchanged.*
 
 ![Reproduction steps for the failed candidate in light mode](images/factory-findings.png)
-
-The **Workbench** button and `/workbench` open an [optional local web
-app](opencode-desktop.md). Start its server first. Its demo data is separate
-from this panel's runs.
 
 ## Compare a repair
 

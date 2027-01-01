@@ -138,28 +138,6 @@ function riskSummary(side, proposal) {
   ])
 }
 
-function patchRows(patch) {
-  const lines = patch.trimEnd().split("\n")
-  const rows = []
-  for (const line of lines.slice(0, 100)) {
-    if (/^(index |--- |\+\+\+ )/.test(line)) continue
-    const file = line.startsWith("diff --git ")
-    const hunk = line.startsWith("@@")
-    const tone = line.startsWith("+") ? "success" : line.startsWith("-") ? "danger" : ""
-    rows.push(ui.row({
-      w: "full", px: 10, py: file ? 8 : 2, gap: 6, align: "center",
-      fill: file || hunk ? "bg-weak" : tone ? `status-${tone}-bg` : "bg-base",
-    }, [
-      file && ui.icon("file-document", { size: 15, color: "icon-weak" }),
-      ui.text((file ? line.replace(/^diff --git .* b\//, "") : line).slice(0, 480) + (line.length > 480 ? "…" : ""),
-        { ...code, size: 12, lineHeight: 18, wrap: true, grow: 1, minW: 0,
-          weight: file ? "semibold" : "regular", color: hunk ? "text-weak" : "text-strong" }),
-    ]))
-  }
-  if (lines.length > 100) rows.push(ui.text("Preview limited to 100 lines. Open the full patch above.", body))
-  return ui.col({ w: "full", radius: 9, clip: true, border: "border-base", borderWidth: 1, pb: 6 }, rows)
-}
-
 function opinions(item) {
   if (!item.reviews.length) return ui.text("Waiting for two reviews of this round.", body)
   return ui.col({ w: "full", gap: 10 }, item.reviews.map((review, i) =>
@@ -196,7 +174,9 @@ function evidence(state, actions) {
     ]),
     ext === "reviews" ? opinions(item)
       : !available ? ui.text("No evidence available.", body)
-      : ext === "patch" ? patchRows(item.patch)
+      : ext === "patch" ? state.diff
+        ? ui.col({ w: "full", h: 238 }, [ui.diffView({ diff: state.diff, mode: "split", grow: 1, w: "full" })])
+        : ui.text("Open the full file above to inspect this patch.", body)
       : ui.text((item.log.length > 6000 ? "…\n" : "") + item.log.slice(-6000), { ...code, wrap: true }),
   ])
 }
@@ -257,9 +237,6 @@ function panel(state, width, actions) {
     ui.row({ ...row, px: pad, py: 12 }, [
       ui.icon("factory", { size: 18, color: "icon-strong" }),
       ui.text("Local runs", title), ui.spacer(),
-      width < 490 ? action("workbench", "arrow-up-right", "Open workbench · npm run dev", actions.workbench)
-        : ui.button({ key: "workbench", text: "Workbench", size: "small", icon: "arrow-up-right",
-          variant: "ghost", help: "Start npm run dev first", onPress: actions.workbench }),
       run && ui.button({ key: "runs", text: runLabel(name, compact ? 9 : 16), help: name, size: "small",
         variant: "ghost", icon: "chevron-down", maxW: 174,
         onPress: () => actions.change({ picking: !state.picking }) }),

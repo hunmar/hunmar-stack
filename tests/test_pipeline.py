@@ -156,6 +156,17 @@ class AdapterTest(unittest.TestCase):
             self.assertEqual(worker, dict(profile, plugins=["example"]))
             self.assertEqual(project.read(root / "opencode.json"), profile)
 
+    def test_native_plan_is_restricted_only_inside_the_worker(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(agents.subprocess, "run") as run, \
+                patch.object(agents, "read_reply"):
+            run.return_value.returncode = 0
+            agents.invoke(Path(tmp), "planner", "mock/one", "task", Path(tmp) / "plan.jsonl")
+        argv = run.call_args.args[0]
+        self.assertEqual(argv[argv.index("--agent") + 1], "plan")
+        worker = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(worker["agents"]["plan"]["steps"], 2)
+        self.assertNotIn("plan", project.read(project.ROOT / "opencode.json")["agents"])
+
     def test_opencode_text_stream(self):
         lines = [dict(type="step_start"), dict(type="text", part=dict(id="1", text="Earlier")),
                  dict(type="text", part=dict(id="2", text="Fi")),

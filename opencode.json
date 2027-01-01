@@ -12,13 +12,6 @@
     "side_threads": true
   },
   "agents": {
-    "factory-planner": {
-      "mode": "primary",
-      "description": "Plan a bounded change from the task brief alone.",
-      "system": "Give a short implementation and verification plan for the two builders. Identify the boundary case and the observable test. Do not implement, use tools, or claim any checks have run.",
-      "steps": 2,
-      "permissions": [{"action": "*", "resource": "*", "effect": "deny"}]
-    },
     "factory-builder": {
       "mode": "primary",
       "description": "Implement one accepted task in an isolated checkout.",

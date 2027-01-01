@@ -19,9 +19,7 @@ npm ci
 npm run dev
 ```
 
-Use **Workbench** in the Factory panel, type `/workbench` in the session,
-or open [127.0.0.1:3000](http://127.0.0.1:3000). The Desktop shortcut
-opens that address in a browser. Stop the server with Ctrl+C when done.
+Open [127.0.0.1:3000](http://127.0.0.1:3000) in your browser. Stop the server with Ctrl+C when done.
 Set `PYTHON_BIN` to your Python executable if necessary.
 
 ![Two anonymous demo patches compared side by side](images/workbench.png)

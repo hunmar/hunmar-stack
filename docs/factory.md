@@ -10,11 +10,25 @@ operator time and model spend in the [project goals](../.factory/project-goals.m
 | Decision | Implementation | Cost or limit |
 | --- | --- | --- |
 | Define success first | Keep principles, goals, evidence and acceptance commands in the target's committed `.factory/`. | Each project needs a human to choose checks. A passing command can still miss a bug. |
-| Try two implementations | One brief and a short, tool-free plan go to separate OpenCode sessions in two remote-free Git clones of the same base. | The shared plan can bias both builders. Two implementations cost more. |
+| Try two implementations | OpenCode Plan supplies the same short plan and brief to separate builder sessions in two remote-free Git clones of the same base. | The shared plan can bias both builders. Two implementations cost more. |
 | Verify and challenge | Snapshot each result as a direct child of the base. Run owner checks and `git diff --check` in clean clones. Two distinct reviewer models see both anonymous patches and their outcomes. | Review findings need reproduction. Model aliases can hide shared weights. |
 | Make one repair | Return each failed check log and findings to that builder once. Check and review both commits again. If round one passes, the owner can use the second round for feedback. | Two rounds total. A remaining failure blocks that candidate. A fresh task is required for further changes. |
 | Keep one human decision | Desktop presents the commit, diff, risk indicators and evidence. The CLI rechecks it and requires a person to type its short ID. | Only a local fast-forward is possible. A moved base requires a new run. We defer batch queues, automatic pushes and unattended merges. |
 | Learn deliberately | Try a change to one decision file on [matched tasks](improve.md). | Five examples can reveal a poor default. They cannot establish a defect rate. |
+
+## What OpenCode owns
+
+Use [Plan](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/core/src/plugin/plan.ts),
+agent permissions, Code Mode and model sessions directly. Desktop supplies
+the [native diff viewer, file viewer, dialogs and terminal](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/desktop/crates/opencode-plugin-spec/docs/api.md).
+No browser service is needed. The factory records which commits passed the
+owner's checks, which reports cover them and which decisions are still valid.
+
+The built-in Review panel follows session changes. Our panel uses
+`Diff.FromPatch` to show a frozen commit from either clone. Local
+[worktrees](https://github.com/anomalyco/opencode/blob/v2.7.0/packages/core/src/git.ts)
+share refs and remotes. Independent clones keep a worker's Git operations
+apart from the target. A resumed conversation alone cannot verify a commit.
 
 ## Run the loop
 

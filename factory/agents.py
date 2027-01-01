@@ -35,9 +35,15 @@ def invoke(cwd, role, model, prompt, log):
     # This project-local GUI path has no meaning in the isolated worker directory.
     if isinstance(profile.get("plugins"), list):
         profile["plugins"] = [p for p in profile["plugins"] if p != "./plugins/hunmar-desktop"]
+    agent = "factory-" + role
+    if role == "planner":
+        # Constrain the built-in Plan agent only in this standalone process.
+        agent = "plan"
+        profile["agents"][agent] = dict(steps=2, permissions=[dict(action="*", resource="*", effect="deny")])
+        prompt = "Return a short plan and boundary test for the builders. Only plan from this brief.\n\n" + prompt
     env = dict(child_env(), OPENCODE_CONFIG_CONTENT=json.dumps(profile))
     argv = ["opencode", "run", "--standalone", "--title", "factory-" + role, "--format", "json",
-            "--agent", "factory-" + role, "--model", model]
+            "--agent", agent, "--model", model]
     with log.open("wb") as out, log.with_suffix(".stderr").open("wb") as err:
         result = subprocess.run(argv, cwd=cwd, env=env, input=prompt.encode(),
                                 stdout=out, stderr=err, timeout=1800)

@@ -291,6 +291,7 @@ async function windowHost(fs, choose) {
   const session = { id: "test", directory: "/local/factory with spaces", serverId: "local" }
   const launches = [], copies = [], panels = []
   const services = {
+    Diff: { FromPatch: patch => ({ patch, closed: false, Close() { this.closed = true } }) },
     Workspace: fs, Sessions: { Routed: () => session }, App: { Platform: "linux" },
     Server: { IsLocal: () => true, IsLive: () => true, CanWrite: () => true },
     System: { CopyText: text => copies.push(text) },
@@ -322,8 +323,22 @@ async function windowHost(fs, choose) {
   panel.onFocus(props)
   await reading
   const render = () => panel.render({ Memo: (key, version, callback) => callback() }, props)
-  return { render, launches, copies, panels, services }
+  return { render, launches, copies, panels, services, close: panel.onClose }
 }
+
+test("native diffs are reused, replaced on candidate change and released on close", async () => {
+  const host = await windowHost(workspace(), () => null)
+  const first = host.render().state.diff
+  assert.equal(first.patch, "first")
+  host.render().actions.change({ tab: "Checks" })
+  assert.equal(host.render().state.diff, first)
+  host.render().actions.change({ side: "B" })
+  const next = host.render().state.diff
+  assert.equal(next.patch, "second")
+  assert.equal(first.closed, true)
+  host.close()
+  assert.equal(next.closed, true)
+})
 
 test("approval opens a fresh terminal in the routed checkout with pinned argv and no input", async () => {
   const host = await windowHost(workspace(), () => "open")

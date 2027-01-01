@@ -20,7 +20,7 @@ module.exports = plugin.defineWindow(ctx => {
   const state = {
     directory: "", paths: [], run: null, side: "A", tab: "Changes",
     busy: false, error: "", copied: "", picking: false, history: false,
-    launching: false, notice: "", needsRefresh: false,
+    launching: false, notice: "", needsRefresh: false, diff: null,
   }
   const displayed = () => state.history && state.run?.previous ? state.run.previous : state.run
   const defaultSide = run => run?.landed || (run?.sides.B.passed && !run.sides.A.passed ? "B" : "A")
@@ -28,8 +28,22 @@ module.exports = plugin.defineWindow(ctx => {
   let generation = 0
   let pendingPath = ""
   let timeout
+  let patch = ""
   const update = fields => {
     Object.assign(state, fields)
+    const next = displayed()?.sides[state.side].patch || ""
+    if (next !== patch) {
+      state.diff?.Close()
+      patch = next
+      state.diff = null
+      if (next) {
+        try {
+          state.diff = ctx.GetService("Diff").FromPatch(next)
+        } catch {
+          // OpenFile remains available for unsupported or over-limit changes.
+        }
+      }
+    }
     changed.Fire()
   }
 
@@ -159,23 +173,21 @@ module.exports = plugin.defineWindow(ctx => {
     slash: { name: "factory" }, requiresSession: true, editable: true,
     bind: "ctrl+alt+shift+j", run: () => layout.OpenPanel("main"),
   })
-  const workbench = () => system.OpenExternal("http://127.0.0.1:3000")
-  ctx.AddCommand({
-    id: "workbench", title: "Open local workbench", group: "View", section: "session",
-    slash: { name: "workbench" }, requiresSession: true, run: workbench,
-  })
   ctx.AddPanel({
     id: "main", title: "Factory", icon: "factory", width: 490,
     description: "Compare candidates and review evidence",
     onFocus: props => refresh(props.directory),
-    onClose: () => { generation++; clearTimeout(timeout); state.directory = "" },
+    onClose: () => {
+      generation++
+      clearTimeout(timeout)
+      update({ directory: "", run: null })
+    },
     render(view, props) {
       if (state.directory !== props.directory) {
         return require("@opencode/ui").text("Select Factory to load this workspace.")
       }
       return view.Memo("factory", [changed.Version(), props.width, props.sessionId, view.dark].join("/"), () =>
         panel({ ...state, run: displayed(), latest: state.run }, props.width, {
-          workbench,
           change: fields => update({ copied: "", ...fields }),
           refresh: path => refresh(props.directory, path),
           round: number => {
