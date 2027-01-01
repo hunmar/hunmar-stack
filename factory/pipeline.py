@@ -61,12 +61,11 @@ def check(run):
         source = run / f"builder-{n}"
         sha = snapshot(source, base, state["title"], branch, config.get("protected", []))
         entries[side] = dict(builder=n, sha=sha, branch=branch)
-    # An interrupted verifier must never consume a round or expose half a packet.
-    with tempfile.TemporaryDirectory(dir=run, prefix=".checking-") as temp:
-        staging = Path(temp) / "results"
-        staging.mkdir()
-        _verify(run, staging, base, entries, config)
-        staging.rename(folder)
+    # Publish only complete rounds. On failure keep the exact path printed
+    # by the verifier so a retry cannot erase the diagnostic log.
+    staging = Path(tempfile.mkdtemp(dir=run, prefix=".checking-"))
+    _verify(run, staging, base, entries, config)
+    staging.rename(folder)
     print(f"Give only {folder / 'packet.md'} to each reviewer.")
     return entries
 

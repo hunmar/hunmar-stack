@@ -186,6 +186,13 @@ function assertClosed(run) {
   }
 }
 
+function assertRecoverable(run) {
+  assert.equal(canLand(run, "A"), false)
+  assert.equal(commandArgs("changes", run, "A"), null)
+  assert.deepEqual(commandArgs("advance", run), ["-m", "factory", "advance", path])
+  assert.deepEqual(commandArgs("abort", run), ["-m", "factory", "abort", path])
+}
+
 test("show the managed phase sequence and a bounded plain-text plan before checks", async () => {
   const fs = managed()
   delete fs.dirs[path + "/round-1"]
@@ -197,7 +204,7 @@ test("show the managed phase sequence and a bounded plain-text plan before check
   assert.equal(run.flow.phase, "building")
   assert.match(run.plan, /^Test the boundary\nx+…$/)
   assert.equal(run.plan.length, 561)
-  assertClosed(run)
+  assertRecoverable(run)
   flow.error = "Builder stopped"
   fs.files[path + "/plan.md"] = "z".repeat(1024 * 1024 + 1)
   fs.reads.length = 0
@@ -261,12 +268,12 @@ test("reject stale, malformed or conflicting lifecycle evidence", async () => {
   }
 })
 
-test("no decisions while running, after abort, after landing or from history", async () => {
+test("unfinished checkpoints offer locked recovery only, terminal states and history stay closed", async () => {
   const fs = managed()
   const flow = fs.files[path + "/flow.json"]
   for (const phase of ["planning", "building", "checking", "reviewing", "proposing", "repairing"]) {
     flow.phase = phase
-    assertClosed(await load(fs, path))
+    assertRecoverable(await load(fs, path))
   }
   flow.error = "Stopped"
   const stopped = await load(fs, path)

@@ -117,13 +117,21 @@ class FlowTest(unittest.TestCase):
         })
 
     def test_interrupted_verification_consumes_no_round_or_extra_builds(self):
-        with patch.object(pipeline, "test_commit", side_effect=ValueError("Interrupted verifier")):
-            with self.assertRaisesRegex(ValueError, "Interrupted verifier"):
+        def dirty_check(config, checkout, log):
+            log.write_text("Verifier output", encoding="utf-8")
+            (checkout / "scheduler.py").write_text("unexpected edit", encoding="utf-8")
+            return True
+
+        with patch.object(pipeline, "execute", side_effect=dirty_check):
+            with self.assertRaisesRegex(ValueError, "Checks changed tracked files") as failure:
                 flow.advance(self.run, MODELS)
+        diagnostic = Path(str(failure.exception).split("Inspect ", 1)[1])
+        self.assertEqual(diagnostic.read_text(encoding="utf-8"), "Verifier output")
         self.assertEqual(self.status()["phase"], "checking")
         self.assertFalse((self.run / "round-1").exists())
         flow.advance(self.run)
         self.assertEqual(self.status()["round"], 1)
+        self.assertTrue(diagnostic.is_file())
         self.assertEqual(Counter(role for role, _, _ in self.calls), {"planner": 1, "builder": 2, "reviewer": 2})
         (self.run / "round-1" / "reviews.json").unlink()
         with self.assertRaises(FileNotFoundError):

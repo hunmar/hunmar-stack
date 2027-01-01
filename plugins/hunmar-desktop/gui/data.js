@@ -186,12 +186,12 @@ async function load(fs, path) {
   return run
 }
 
-function running(run) {
+function unfinished(run) {
   return !!run.flow && run.flow.phase !== "gate" && !run.flow.error
 }
 
 function stages(run) {
-  if (run.aborted || run.landed || (run.round && !running(run) && !run.flow?.error)) return []
+  if (run.aborted || run.landed || (run.round && !unfinished(run) && !run.flow?.error)) return []
   const start = run.flow?.round === 2 ? ["repairing"] : ["planning", "building"]
   return [...start, "checking", "reviewing", "proposing", "gate"]
 }
@@ -214,13 +214,14 @@ function sameEvidence(run, fresh) {
 // Both the PTY and the optional copy action use this allowlist. Never interpolate
 // task text, model names, target directories or feedback into a command.
 function commandArgs(action, run, side) {
-  if (!run || run.warning || run.landed || run.aborted || running(run)
+  if (!run || run.warning || run.landed || run.aborted
       || ![0, 1, 2].includes(run.round) || run.round !== run.latestRound
       || !sha(run.base) || typeof run.path !== "string" || !RUN.test(run.path)) return null
   const args = ["-m", "factory", action, run.path]
+  // A saved phase survives a crash. The CLI writer lock decides whether recovery can start.
   if (action === "abort") return args
-  if (action === "advance") return run.request || !run.reviewed || run.flow?.error ? args : null
-  if (run.request || run.flow?.error || !run.round || !SIDES.includes(side)) return null
+  if (action === "advance") return run.request || !run.reviewed || run.flow?.error || unfinished(run) ? args : null
+  if (unfinished(run) || run.request || run.flow?.error || !run.round || !SIDES.includes(side)) return null
   const item = run.sides[side]
   if (!sha(item.sha) || typeof item.passed !== "boolean") return null
   const allowed = action === "land" ? run.reviewed === true && item.passed
@@ -247,4 +248,4 @@ function summary(run) {
   return passing + " · " + count + (count === 1 ? " finding" : " findings")
 }
 
-module.exports = { discover, load, running, stages, sameEvidence, commandArgs, canLand, landingCommand, summary }
+module.exports = { discover, load, unfinished, stages, sameEvidence, commandArgs, canLand, landingCommand, summary }

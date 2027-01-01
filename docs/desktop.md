@@ -102,9 +102,10 @@ The terminal needs your four model IDs for the first advance. A Desktop
 started outside your shell may have a different environment. In that case
 supply `--models` once in Terminal. Use a disposable environment for this
 [automatic workflow](factory.md). Refresh to see the last saved stage.
-To resume after a process interruption, rerun the same `advance` command.
-If the process exited without recording an error the panel can still show
-the prior stage. An OS lock prevents a concurrent CLI action.
+After a crash, use **Resume run** or rerun the same `advance` command.
+The displayed phase is the last checkpoint. An OS lock prevents a second
+writer while the original command is running. Interrupted checks leave
+their logs in the run’s `.checking-*` folder without consuming a round.
 
 ![A live first-round build and its saved plan in the Factory panel](images/factory-progress.png)
 

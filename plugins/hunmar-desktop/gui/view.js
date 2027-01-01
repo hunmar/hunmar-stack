@@ -1,5 +1,5 @@
 const ui = require("@opencode/ui")
-const { commandArgs, running, stages, summary } = require("./data")
+const { commandArgs, unfinished, stages, summary } = require("./data")
 
 /** @type {UiBoxProps} */
 const row = { w: "full", align: "center", gap: 8 }
@@ -25,7 +25,7 @@ function phase(run) {
   if (run.aborted) return pill("Aborted", "danger")
   if (run.landed) return pill("Landed", "success")
   const flow = run.flow
-  if (flow && (running(run) || flow.error)) {
+  if (flow && (unfinished(run) || flow.error)) {
     const name = flow.phase[0].toUpperCase() + flow.phase.slice(1)
     return flow.error ? pill(name + " failed", "danger") : pill(name + " · R" + flow.round, "info")
   }
@@ -63,7 +63,7 @@ function progress(run) {
           ui.text(name, active ? title : body),
           ui.text(detail, { ...small, wrap: true }),
         ]),
-        failed ? pill("Failed", "danger") : active ? pill("In progress", "info") : null,
+        failed ? pill("Failed", "danger") : active ? pill("Saved stage", "info") : null,
       ])
     })),
     run.plan && ui.col({ w: "full", gap: 6 }, [
@@ -193,13 +193,13 @@ function footer(state, actions, compact) {
   }
   if (run.aborted) return ui.text("Run closed. Evidence is available for review.", body)
   if (run.landed) return ui.text("Landed " + run.landed + " on " + run.branch, title)
-  if (running(run)) return ui.text("Run in progress. Refresh to check the latest phase.", body)
   if (run.warning) return ui.text(run.warning, { ...body, color: "status-warning" })
   const available = key => !!commandArgs(key, run, side)
   const advance = available("advance")
   const decision = !advance && run.round > 0
   const item = run.sides[side]
-  const hint = advance ? "Advancing runs models and generated code. Charges may apply."
+  const hint = unfinished(run) ? "Refresh for progress. Resume only if interrupted. A busy run will refuse."
+    : advance ? "Advancing runs models and generated code. Charges may apply."
     : !item.passed ? "Checks failed. Inspect the log before deciding."
     : item.reviews.some(review => review.bugs.length) ? "Verify findings before approving in Terminal."
     : "Confirm the exact commit in Terminal to land locally."
@@ -209,7 +209,7 @@ function footer(state, actions, compact) {
     onPress: () => actions.decide(key),
   })
   const primary = decision ? button("land", "Approve " + side, "primary")
-    : button("advance", run.flow?.error ? "Resume run" : "Advance run", "primary")
+    : button("advance", unfinished(run) || run.flow?.error ? "Resume run" : "Advance run", "primary")
   const changes = available("changes") && button("changes", "Request changes", "neutral")
   return ui.col({ w: "full", gap: 8 }, [
     compact && changes && ui.row(row, [primary]),
