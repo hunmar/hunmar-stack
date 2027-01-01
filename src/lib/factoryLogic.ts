@@ -183,14 +183,29 @@ export function validateBallot(votes: Record<string, 'A' | 'B' | 'tie' | null>):
   };
 }
 
+// Keep the exact storage value for the next compare-and-save, even on parse failure.
+export function readDraftQueue<T>(raw: string | null, seed: () => T[]) {
+  if (raw !== null) {
+    try {
+      const items = JSON.parse(raw);
+      if (Array.isArray(items)) return { raw, items: items as T[], damaged: false };
+    } catch {
+      // Recover the original bytes on the next explicit save.
+    }
+  }
+  return { raw, items: seed(), damaged: raw !== null };
+}
+
 // Refuse to overwrite another tab's newer queue, including an empty one.
 export function saveDraftQueue(
   storage: Pick<Storage, 'getItem' | 'setItem'>,
   key: string,
   expected: string | null,
   next: string,
+  damaged = false,
 ): boolean {
   if (storage.getItem(key) !== expected) return false;
+  if (damaged && expected !== null) storage.setItem(`${key}.recovery.${Date.now()}`, expected);
   storage.setItem(key, next);
   return true;
 }

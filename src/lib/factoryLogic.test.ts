@@ -9,6 +9,7 @@ import {
   filterCodeModeTrace,
   filterPaletteCommands,
   parseUnifiedDiff,
+  readDraftQueue,
   saveDraftQueue,
   slugifyBranchName,
   summarizeCodeModeTrace,
@@ -244,6 +245,26 @@ test('slugifyBranchName maps collaboration lanes to clean topic branch prefixes'
     'opencode/upgrade-code-mode-trace-panel',
   );
   assert.equal(slugifyBranchName('   ', 'paired-ab'), 'factory/scoped-change');
+});
+
+test('unreadable drafts recover on explicit save and still respect a newer tab', () => {
+  for (const original of ['{', '{}', 'null']) {
+    const data = new Map([['queue', original]]);
+    const storage = {
+      getItem: (key: string) => data.get(key) ?? null,
+      setItem: (key: string, value: string) => data.set(key, value),
+    };
+    const { raw, items, damaged } = readDraftQueue(original, () => ['example']);
+    assert.deepEqual(items, ['example']);
+    assert.equal(data.size, 1);
+    data.set('queue', '[]');
+    assert.equal(saveDraftQueue(storage, 'queue', raw, '["old"]', damaged), false);
+    assert.equal(data.size, 1);
+    data.set('queue', original);
+    assert.equal(saveDraftQueue(storage, 'queue', raw, '["new"]', damaged), true);
+    assert.equal(data.get('queue'), '["new"]');
+    assert.deepEqual([...data.values()], ['["new"]', original]);
+  }
 });
 
 test('a stale queue cannot restore deleted drafts or overwrite retired drafts', () => {

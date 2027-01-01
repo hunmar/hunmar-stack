@@ -12,6 +12,7 @@ import {
 import {
   buildHandoffBrief,
   buildPullRequestPacket,
+  readDraftQueue,
   saveDraftQueue,
   slugifyBranchName,
 } from '../lib/factoryLogic';
@@ -156,18 +157,15 @@ function createSeedQueue(): PullRequestItem[] {
 
 function loadInitialQueue() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    const items = raw === null ? createSeedQueue() : JSON.parse(raw);
-    if (Array.isArray(items)) return { raw, items: items as PullRequestItem[] };
+    return readDraftQueue(window.localStorage.getItem(STORAGE_KEY), createSeedQueue);
   } catch {
-    // Keep storage untouched when it is unavailable or unreadable.
+    return readDraftQueue(null, createSeedQueue);
   }
-  return { raw: null, items: createSeedQueue() };
 }
 
 export function CollaborationView({ overview, activeRun }: CollaborationViewProps) {
   const [activeTab, setActiveTab] = useState<'queue' | 'compose' | 'rules'>('queue');
-  const [{ raw, items: queue }, setQueue] = useState(loadInitialQueue);
+  const [{ raw, items: queue, damaged }, setQueue] = useState(loadInitialQueue);
   const [selectedPrId, setSelectedPrId] = useState<string>(() => queue[0]?.id ?? '');
   const [laneFilter, setLaneFilter] = useState<'all' | PullRequestLane>('all');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
@@ -208,7 +206,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
   function updateQueue(items: PullRequestItem[]) {
     const next = JSON.stringify(items);
     try {
-      if (!saveDraftQueue(window.localStorage, STORAGE_KEY, raw, next)) {
+      if (!saveDraftQueue(window.localStorage, STORAGE_KEY, raw, next, damaged)) {
         setQueue(loadInitialQueue());
         setImportNotice('Another tab changed the queue. Review the updated drafts and retry your edit.');
         return false;
@@ -217,7 +215,7 @@ export function CollaborationView({ overview, activeRun }: CollaborationViewProp
       setImportNotice('Could not save the queue in this browser.');
       return false;
     }
-    setQueue({ raw: next, items });
+    setQueue({ raw: next, items, damaged: false });
     return true;
   }
 
