@@ -1,6 +1,6 @@
 const test = require("node:test")
 const assert = require("node:assert/strict")
-const { discover, load, canLand, landingCommand, commandArgs, summary } = require("../gui/data.js")
+const { discover, load, canLand, landingCommand, commandArgs, stages, summary } = require("../gui/data.js")
 
 const path = ".runs/task"
 const folder = path + "/round-1/"
@@ -185,6 +185,42 @@ function assertClosed(run) {
     assert.equal(commandArgs(action, run, "A"), null, action)
   }
 }
+
+test("show the managed phase sequence and a bounded plain-text plan before checks", async () => {
+  const fs = managed()
+  delete fs.dirs[path + "/round-1"]
+  const flow = fs.files[path + "/flow.json"]
+  flow.phase = "building"
+  fs.files[path + "/plan.md"] = "\u202eTest the boundary\u0000\n" + "x".repeat(600)
+  const run = await load(fs, path)
+  assert.deepEqual(stages(run), ["planning", "building", "checking", "reviewing", "proposing", "gate"])
+  assert.equal(run.flow.phase, "building")
+  assert.match(run.plan, /^Test the boundary\nx+…$/)
+  assert.equal(run.plan.length, 561)
+  assertClosed(run)
+  flow.error = "Builder stopped"
+  fs.files[path + "/plan.md"] = "z".repeat(1024 * 1024 + 1)
+  fs.reads.length = 0
+  const failed = await load(fs, path)
+  assert.equal(fs.reads.includes(path + "/plan.md"), false)
+  assert.equal(failed.plan, "")
+  assert.deepEqual(stages(failed), stages(run))
+  assert.deepEqual(commandArgs("advance", failed), ["-m", "factory", "advance", path])
+})
+
+test("repair progress follows the workflow round and stays off decision and history screens", async () => {
+  const fs = managed()
+  fs.files[path + "/plan.md"] = "Initial plan"
+  assert.deepEqual(stages(await load(fs, path)), [])
+  assert.equal(fs.reads.includes(path + "/plan.md"), false)
+  Object.assign(fs.files[path + "/flow.json"], { phase: "repairing", round: 2 })
+  const repairing = await load(fs, path)
+  assert.equal(repairing.round, 1)
+  assert.deepEqual(stages(repairing), ["repairing", "checking", "reviewing", "proposing", "gate"])
+  assert.deepEqual(stages((await load(repair(), path)).previous), [])
+  fs.files[path + "/aborted.json"] = { base }
+  assert.deepEqual(stages(await load(fs, path)), [])
+})
 
 test("only a current proposal and matching request can drive the managed workflow", async () => {
   const fs = managed()

@@ -20,6 +20,7 @@ The optional smoke test targets Linux and macOS. It starts a loopback
 server with a dummy key and a temporary home. Each test worker uses an
 in-memory database. This setting is confined to the simulated provider
 test. Live runs keep your OpenCode storage and account configuration.
+A tool-free planner sends a plan to both workers.
 Two real OpenCode sessions use the Code Mode file API to fix the same bug,
 and two tool-free review sessions return fixture judgments. This tests
 the integration. It cannot measure the quality of a model or its reasoning.
@@ -41,6 +42,11 @@ For the closest match to the source workflow use four different models.
 Reviewers must use different provider/model strings. Two reasoning variants
 of one model count as the same. Aliases across providers cannot be detected.
 Builders can share a model in separate sessions.
+
+After `start`, run `python -m factory advance RUN` with these environment
+variables or pass all four IDs after `--models`. The planner uses the first
+builder model in a separate tool-free session with a two-step limit. See
+[the managed workflow](factory.md) for repairs, restarts and approval.
 
 ## What runs
 

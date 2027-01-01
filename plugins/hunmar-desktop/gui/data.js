@@ -130,7 +130,7 @@ async function readRound(fs, run) {
 // Previous evidence is optional and cannot change that gate in either direction.
 async function load(fs, path) {
   if (typeof path !== "string" || !RUN.test(path)) throw Error("Invalid run path")
-  const run = { ...blankRound(path, 0, 0, ""), title: "", branch: "", target: "", previous: null }
+  const run = { ...blankRound(path, 0, 0, ""), title: "", branch: "", target: "", plan: "", previous: null }
   try {
     const state = await read(fs, path + "/run.json")
     if (!sha(state?.base) || !text(state.branch) || !text(state.repo) || typeof state.title !== "string") {
@@ -171,6 +171,15 @@ async function load(fs, path) {
       }
       run.landed = landed.side
     }
+    if (stages(run).length) {
+      // A plan is optional, untrusted display text. Never parse links or let a
+      // missing, unreadable or oversized preview affect a decision.
+      const plan = await read(fs, path + "/plan.md", true).catch(() => "")
+      if (plan) {
+        const preview = plan.trim().replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g, "")
+        run.plan = preview.length > 560 ? preview.slice(0, 560) + "…" : preview
+      }
+    }
   } catch (error) {
     run.warning = error.message || "Cannot load run evidence"
   }
@@ -179,6 +188,12 @@ async function load(fs, path) {
 
 function running(run) {
   return !!run.flow && run.flow.phase !== "gate" && !run.flow.error
+}
+
+function stages(run) {
+  if (run.aborted || run.landed || (run.round && !running(run) && !run.flow?.error)) return []
+  const start = run.flow?.round === 2 ? ["repairing"] : ["planning", "building"]
+  return [...start, "checking", "reviewing", "proposing", "gate"]
 }
 
 // A valid command can survive a change to its target, proposal or reviews. Check
@@ -232,4 +247,4 @@ function summary(run) {
   return passing + " · " + count + (count === 1 ? " finding" : " findings")
 }
 
-module.exports = { discover, load, running, sameEvidence, commandArgs, canLand, landingCommand, summary }
+module.exports = { discover, load, running, stages, sameEvidence, commandArgs, canLand, landingCommand, summary }

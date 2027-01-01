@@ -18,7 +18,9 @@ and the offline queue demo. Candidate letters are randomized at each check.*
 2. Open the **hunmar-stack root** as a local project. Start a session.
    If Desktop asks to trust the plugin, review the files before enabling
    **Hunmar Stack Factory**. The project lists it in [opencode.json](../opencode.json).
-   The plugin declares no privileged capabilities.
+   The plugin requests the **terminal** capability so it can start a fresh
+   CLI process after you select **Open terminal**. It never sends keystrokes
+   or answers a prompt. Use only in a trusted checkout with Python on PATH.
 3. Open the built-in Terminal at the checkout root and run the following
    command with Python 3.11+ and Git. Choose a fresh name if it already exists.
 
@@ -35,12 +37,18 @@ and the offline queue demo. Candidate letters are randomized at each check.*
    file. Use the full files before approving a change. The panel previews
    the first 100 patch lines, last 6,000 log characters and excerpts from
    each review. A file over 1 MiB disables the landing shortcut.
-6. For a passing candidate, **Copy landing command** puts a command on the
-   clipboard. Inspect it and paste it into Terminal in the same checkout.
-   The CLI displays the actual diff, rechecks the candidate and asks for
-   your approval. Compare the displayed commit to the one you reviewed.
-   Decline if anything changed. Only the demo project advances in this
-   example. Refresh to see the result.
+6. **Approve A** or **Approve B** opens a dialog for the selected passing
+   commit. Inspect the pinned command. In a writable local session, choose
+   **Open terminal**. **Copy command** also works when the native terminal
+   is unavailable. Paste it into a terminal in the same trusted checkout.
+   The CLI displays the actual patch and rechecks the commit before asking
+   for your decision. Press Enter to decline. Only the demo branch can advance
+   in this example. Refresh to see the result.
+7. **Request changes** prompts for feedback for just that builder. It closes
+   round one for landing. In a live run, use **Advance run** to spend the
+   final round on a repair. **Abort** asks you to confirm in Terminal before
+   permanently closing the run. Both preserve the reviewed files. Advancing
+   even a demo can start configured models and execute generated code.
 
 ![Reproduction steps for the failed candidate in light mode](images/factory-findings.png)
 
@@ -67,7 +75,7 @@ commits. If both candidates have the same full commit ID, the panel shows
 *These examples use a scripted conversation and a disposable, repaired
 queue demo in Desktop 2.7.0 on Linux. The demo branch has not advanced.*
 
-The copied command includes `--expect-round` and `--expect-sha` with the full
+Both the approval and feedback commands include `--expect-round` and `--expect-sha` with the full
 commit ID. These options travel together. A command copied before a repair
 stops if the round changes, even if a commit ID stays the same. A changed
 commit within a round also stops the command. Refresh and inspect the latest
@@ -83,14 +91,27 @@ in place of the sibling run directory throughout. For example, with
 
 ```sh
 python -m factory start ../app ../task.md .runs/resize
-python -m factory build .runs/resize "$BUILDER_1" "$BUILDER_2"
-# Inspect both builder checkouts before executing generated code.
-python -m factory check .runs/resize
-python -m factory review .runs/resize "$REVIEWER_1" "$REVIEWER_2"
+python -m factory advance .runs/resize
 ```
 
+After `start`, the **Advance run** button can run the second command.
+The terminal needs your four model IDs for the first advance. A Desktop
+started outside your shell may have a different environment. In that case
+supply `--models` once in Terminal. Use a disposable environment for this
+[automatic workflow](factory.md). Refresh to see the last saved stage.
+To resume after a process interruption, rerun the same `advance` command.
+If the process exited without recording an error the panel can still show
+the prior stage. An OS lock prevents a concurrent CLI action.
+
+![A live first-round build and its saved plan in the Factory panel](images/factory-progress.png)
+
+*OpenCode Desktop 2.7.0 on Linux. The plan and active stage on the right
+come from a local run on this repository. The conversation on the left
+is a scripted walkthrough. The preview displays up to 560 characters
+of the plan while work is in progress.*
+
 The panel reads `.runs/NAME/run.json` or `.runs/NAME/run/run.json` plus
-both available rounds and the landing receipt. Names must begin with a letter or
+the saved workflow, proposals, available rounds and decision records. Names must begin with a letter or
 digit and use only ASCII letters, digits, dots, dashes and underscores.
 Existing runs outside the workspace remain CLI-only. Never commit a run,
 including one used for a cross-agent review. Each contributor should use a
@@ -113,4 +134,4 @@ separate checkout and share the PR and tested Git commit, not the run folder.
 Run `node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs` with Node 22+ for the evidence
 reader. The native plugin itself does not require Node. In Desktop, verify
 the demo in both themes, switch candidates and confirm that only the passing
-candidate offers a command. Verify that copying alone does not change Git.
+candidate offers approval. Verify that copying alone does not change Git.

@@ -5,7 +5,7 @@ check their work in separate Git clones, and ask two different models to
 review anonymous patches. The owner picks a passing commit and approves it
 at the terminal. The factory never pushes.
 
-[Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Desktop plugin](docs/desktop.md) · [Local workbench](docs/opencode-desktop.md) · [Repo collaboration](docs/collaboration.md) · [Skill experiments](docs/improve.md)
+[Factory decisions and tradeoffs](docs/factory.md) · [Research and all 15 references](docs/research.md) · [OpenCode setup](docs/opencode.md) · [Desktop plugin](docs/desktop.md) · [Local workbench](docs/opencode-desktop.md) · [Repo collaboration](docs/collaboration.md) · [Skill experiments](docs/improve.md)
 
 [Long-running goal for Codex and OpenCode](docs/goal.md)
 
@@ -14,7 +14,8 @@ at the terminal. The factory never pushes.
 Open this checkout in Desktop v2.7.0. Run
 `python -m factory demo .runs/queue-demo` in its Terminal, then open
 **+ → Factory** or type `/factory`. Compare the candidates and inspect
-each review before approving a commit in Terminal.
+each review. **Approve**, **Request changes** and **Abort** open a choice of
+how to run the command. You make the final decision in Terminal.
 
 The panel works without Node. For side-by-side practice reviews, settings,
 skill trials and team handoffs, start the [optional workbench](docs/opencode-desktop.md)
@@ -43,6 +44,27 @@ Open `../queue-demo/run/round-1/` and compare the patches, test logs and
 candidate. Run it to see the diff and recheck the commit. Type the displayed
 12 characters to advance the demo's local main branch. Press Enter to decline.
 
+## From task to review
+
+For a [prepared project](#run-a-real-task), configure the four model IDs in
+[OpenCode setup](docs/opencode.md) and use Desktop's Terminal.
+
+```sh
+python -m factory start ../app ../task.md .runs/resize
+python -m factory advance .runs/resize
+```
+
+Or choose **Advance run** in the Factory panel after starting. The managed
+workflow executes generated code and may incur model charges. Use a trusted
+project in a disposable environment. It saves a plan, builds twice in isolated
+clones, runs owner checks and Git diff checks, then obtains two blind reviews.
+Failed candidates get one repair attempt. A second round needs fresh checks
+and reviews. Every run stops before landing.
+
+Refresh the panel to inspect the proposal. A round-one request revokes both
+landing choices until you advance and review the next round. Abort keeps the
+evidence. [How to resume and decide](docs/factory.md#decide-in-desktop).
+
 ## Run a real task
 
 1. **Decide.** In a trusted project, choose the goal, tradeoffs and minimum
@@ -69,7 +91,8 @@ candidate. Run it to see the diff and recheck the commit. Type the displayed
 3. **Split.** [Configure OpenCode](docs/opencode.md) and set the four shell
    variables below to model IDs from your providers. Use a clean, named
    branch. Its current commit becomes the base. Choose a new run directory
-   outside the target. Review what changed before executing generated code.
+   outside the target. To inspect generated code before running checks, use
+   the manual stages below in place of `advance`.
 
    ```sh
    python -m factory start ../app ../task.md ../run-01
@@ -81,7 +104,8 @@ candidate. Run it to see the diff and recheck the commit. Type the displayed
    ```
 
    `check` snapshots **all non-ignored changes**, including new files, into
-   one commit per builder. It prints PASS or FAIL for each candidate. Both
+   one commit per builder. It runs the owner checks plus
+   `git diff --check` and prints PASS or FAIL for each candidate. Both
    must supply a change. Reviewers see the same task, diffs, commit IDs and
    check outcomes. The CLI omits builder messages, model names and Git authors.
    Reviewers have no tools. Treat their findings as hypotheses to reproduce.

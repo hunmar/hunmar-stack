@@ -4,8 +4,10 @@ Use the [native Factory panel](desktop.md) for project reviews. OpenCode
 Desktop 2.7.0 loads the project plugin from `opencode.json`. Its
 [`./gui-experimental` export](../plugins/hunmar-desktop/package.json)
 points to the contract 1.23 manifest. The panel reads the open workspace
-through OpenCode and copies commands for you to inspect in Terminal. It
-doesn't install a server hook or run Git.
+through OpenCode. After you choose an action it offers **Copy command** or,
+on a writable local server, **Open terminal**. The latter uses its declared
+terminal capability to launch Python with a fixed argument list. The CLI
+owns the Git checks and interactive approval.
 
 ## Start the optional workbench
 
@@ -29,7 +31,7 @@ the Desktop example because each run assigns A and B at random.*
 
 | Where | What changes |
 | --- | --- |
-| Factory panel in Desktop | Reads the latest round in `.runs/`. For a project landing, inspect the full files, then run the copied command and confirm the exact 12-character commit prefix in Terminal. |
+| Factory panel in Desktop | Shows current and earlier evidence in `.runs/`. Inspect the full files and decide in Terminal. Approval requires the exact 12-character commit prefix. |
 | Review & Land in the browser | Compares anonymous queue fixes side by side. The first visit creates a disposable demo in the OS temp directory. Approving it advances only that demo's local branch. |
 | Decide & Enforce and OpenCode v2 | Saving **edits this checkout's** `.factory/` files or `opencode.json`. Review the Git diff before committing. |
 | Desktop Plugin and Collaboration | Inspect plugin source and draft a handoff to paste into a PR. No messages are sent. |

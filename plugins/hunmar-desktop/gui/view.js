@@ -1,5 +1,5 @@
 const ui = require("@opencode/ui")
-const { commandArgs, running, summary } = require("./data")
+const { commandArgs, running, stages, summary } = require("./data")
 
 /** @type {UiBoxProps} */
 const row = { w: "full", align: "center", gap: 8 }
@@ -33,6 +33,44 @@ function phase(run) {
   if (run.request) return pill("Changes requested", "warning")
   if (run.reviewed) return pill("Human review", "info")
   return pill(run.round ? "Awaiting reviews" : "Started", "info")
+}
+
+const stageText = {
+  planning: ["Plan", "Map the task to the owner’s acceptance checks."],
+  building: ["Build", "Two builders work independently from the same commit."],
+  repairing: ["Repair", "Return feedback to the original builder and prepare the final round."],
+  checking: ["Check", "Freeze both candidates and run the checks in clean copies."],
+  reviewing: ["Blind review", "Two reviewers inspect both changes for reproducible bugs."],
+  proposing: ["Proposal", "Summarize the files, risks and findings for each candidate."],
+  gate: ["Human decision", "Stop for the owner to review the exact commits."],
+}
+
+function progress(run) {
+  const steps = stages(run)
+  if (!steps.length) return null
+  const current = steps.indexOf(run.flow?.phase)
+  return ui.col({ w: "full", gap: 14 }, [
+    ui.text("Run progress", title),
+    ui.col({ w: "full", radius: 10, border: "border-base", borderWidth: 1, clip: true }, steps.map((step, index) => {
+      const [name, detail] = stageText[step]
+      const active = current === index
+      const failed = active && run.flow.error
+      const done = index < current
+      return ui.row({ ...row, px: 12, py: 9, gap: 12, fill: active ? "surface-1" : "bg-base" }, [
+        done ? ui.icon("circle-check", { size: 16, color: "status-success" })
+          : ui.text(String(index + 1).padStart(2, "0"), { ...small, mono: true, color: active ? "text-strong" : "text-weak" }),
+        ui.col({ w: 0, grow: 1, gap: 2 }, [
+          ui.text(name, active ? title : body),
+          ui.text(detail, { ...small, wrap: true }),
+        ]),
+        failed ? pill("Failed", "danger") : active ? pill("In progress", "info") : null,
+      ])
+    })),
+    run.plan && ui.col({ w: "full", gap: 6 }, [
+      ui.text("Plan preview", title),
+      ui.text(run.plan, { ...body, selectable: true, maxLines: 7 }),
+    ]),
+  ])
 }
 
 function rounds(state, actions, compact) {
@@ -252,11 +290,12 @@ function panel(state, width, actions) {
         ui.text([
           "Round " + (run.round || 1) + " of 2",
           sameCommit && "Same commit",
-          !latest.previous && summary(run),
+          run.round > 0 && !latest.previous && summary(run),
         ].filter(Boolean).join(" · "), { ...small, wrap: true }),
         run.flow?.error && ui.text(run.flow.error.slice(0, 500), { ...body, color: "status-danger" }),
         run.request && ui.text("Requested for " + run.request.side + " · " + run.request.reason.slice(0, 500), body),
       ]),
+      run && progress(run),
       latest?.previous && rounds(state, actions, compact),
       run && run.round > 0 && ui.row({ w: "full", gap: 10 }, ["A", "B"].map(side =>
         candidate(side, run, state.side === side, actions, compact))),
