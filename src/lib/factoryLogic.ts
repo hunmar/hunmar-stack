@@ -1,4 +1,4 @@
-import type { BugFinding, CandidateSnapshot } from './types';
+import type { BugFinding, CandidateSnapshot, CodeModeTraceEvent, RunSnapshot, WorkbenchView } from './types';
 
 export interface DiffLine {
   kind: 'meta' | 'hunk' | 'add' | 'del' | 'context';
@@ -235,3 +235,236 @@ export function buildHandoffBrief(draft: HandoffDraft): string {
     '',
   ].join('\n');
 }
+
+export interface PipelineStageState {
+  id: 'decide' | 'enforce' | 'split' | 'land' | 'improve';
+  number: string;
+  label: string;
+  detail: string;
+  status: 'done' | 'active' | 'pending';
+  targetView: WorkbenchView;
+}
+
+/**
+ * Derive the five-stage factory progression from the active run snapshot.
+ */
+export function derivePipelineStages(run: RunSnapshot | null): PipelineStageState[] {
+  if (!run) {
+    return [
+      { id: 'decide', number: '01', label: 'Decide', detail: '.factory/ tradeoffs', status: 'active', targetView: 'decisions' },
+      { id: 'enforce', number: '02', label: 'Enforce', detail: 'Owner checks', status: 'pending', targetView: 'decisions' },
+      { id: 'split', number: '03', label: 'Split', detail: 'Blind A/B build', status: 'pending', targetView: 'review' },
+      { id: 'land', number: '04', label: 'Land', detail: 'Human SHA gate', status: 'pending', targetView: 'review' },
+      { id: 'improve', number: '05', label: 'Improve', detail: 'Skill trials', status: 'pending', targetView: 'improve' },
+    ];
+  }
+
+  const passingCount = (run.candidates.A.passed ? 1 : 0) + (run.candidates.B.passed ? 1 : 0);
+  const splitDone = run.reviewerCount >= 2;
+  const landed = Boolean(run.landed);
+
+  return [
+    {
+      id: 'decide',
+      number: '01',
+      label: 'Decide',
+      detail: `Base ${run.shortBase}`,
+      status: 'done',
+      targetView: 'decisions',
+    },
+    {
+      id: 'enforce',
+      number: '02',
+      label: 'Enforce',
+      detail: `${passingCount}/2 passing`,
+      status: passingCount > 0 ? 'done' : 'active',
+      targetView: 'decisions',
+    },
+    {
+      id: 'split',
+      number: '03',
+      label: 'Split',
+      detail: `Round ${run.round} · ${run.reviewerCount} reviews`,
+      status: splitDone ? 'done' : 'active',
+      targetView: 'review',
+    },
+    {
+      id: 'land',
+      number: '04',
+      label: 'Land',
+      detail: landed ? `Landed ${run.landed?.side}` : 'Awaiting SHA',
+      status: landed ? 'done' : splitDone ? 'active' : 'pending',
+      targetView: 'review',
+    },
+    {
+      id: 'improve',
+      number: '05',
+      label: 'Improve',
+      detail: landed ? 'Ready for trial' : 'After landing',
+      status: landed ? 'active' : 'pending',
+      targetView: 'improve',
+    },
+  ];
+}
+
+export interface PaletteCommandItem {
+  id: string;
+  title: string;
+  category: string;
+  keywords: string;
+  shortcut?: string;
+}
+
+export function filterPaletteCommands<T extends PaletteCommandItem>(items: T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return items;
+  return items.filter(
+    (item) =>
+      item.title.toLowerCase().includes(q) ||
+      item.category.toLowerCase().includes(q) ||
+      item.keywords.toLowerCase().includes(q),
+  );
+}
+
+export interface CodeModeTraceSummary {
+  steps: number;
+  maxDepth: number;
+  subagentCalls: number;
+  withinCeiling: boolean;
+}
+
+export function summarizeCodeModeTrace(
+  events: CodeModeTraceEvent[],
+  depthCeiling: number,
+): CodeModeTraceSummary {
+  const maxDepth = events.reduce((max, ev) => (ev.depth > max ? ev.depth : max), 0);
+  const subagentCalls = events.filter((ev) => ev.kind === 'subagent_call').length;
+  return {
+    steps: events.length,
+    maxDepth,
+    subagentCalls,
+    withinCeiling: maxDepth <= depthCeiling,
+  };
+}
+
+/**
+ * Derive a deterministic topic branch name matching docs/collaboration.md:
+ * codex/<slug>, opencode/<slug>, or factory/<slug>.
+ */
+export function slugifyBranchName(
+  title: string,
+  lane: 'codex' | 'opencode-v2' | 'paired-ab',
+): string {
+  const prefix = lane === 'codex' ? 'codex' : lane === 'opencode-v2' ? 'opencode' : 'factory';
+  const rawSlug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  let slug = rawSlug;
+  if (rawSlug.length > 48) {
+    const cut = rawSlug.slice(0, 48);
+    const lastDash = cut.lastIndexOf('-');
+    slug = (lastDash > 16 ? cut.slice(0, lastDash) : cut).replace(/-+$/g, '');
+  }
+  return `${prefix}/${slug || 'scoped-change'}`;
+}
+
+export interface PullRequestPacket {
+  branch: string;
+  prTitle: string;
+  prBody: string;
+  gitCommands: string;
+  ghCommand: string;
+}
+
+/**
+ * Build a human-gated Pull Request packet aligned with .github/PULL_REQUEST_TEMPLATE.md.
+ * Generates local git branch and copyable gh pr create commands—never pushes automatically.
+ */
+export function buildPullRequestPacket(
+  draft: HandoffDraft,
+  options?: { baseSha?: string; headSha?: string; dismissedCount?: number },
+): PullRequestPacket {
+  const prTitle = draft.title.trim() || 'Implement scoped factory improvement';
+  const branch = slugifyBranchName(prTitle, draft.owner);
+  const slice = draft.slice.trim() || 'factory/';
+  const baseSha = options?.baseSha?.trim() || '<base-sha>';
+  const headNote = options?.headSha?.trim()
+    ? ` (landed candidate \`${options.headSha.trim().slice(0, 12)}\`)`
+    : '';
+  const dismissedLine =
+    options?.dismissedCount && options.dismissedCount > 0
+      ? `${options.dismissedCount} finding(s) documented with non-reproduction evidence in landed.json`
+      : 'none';
+
+  const laneLabel =
+    draft.owner === 'codex'
+      ? 'Codex topic slice'
+      : draft.owner === 'opencode-v2'
+        ? 'OpenCode v2 Code Mode slice'
+        : 'Paired Blind A/B (Codex + OpenCode v2)';
+
+  const criteriaLines = draft.criteria
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .map((line) => `- [ ] ${line}`);
+
+  const prBody = [
+    '## Summary',
+    '',
+    `- **Slice**: \`${slice}\``,
+    `- **Lane**: ${laneLabel}`,
+    `- **Goal**: ${draft.goal.trim() || 'Deliver a reliable, reversible change verified by owner checks.'}`,
+    `- **Base commit**: \`${baseSha}\`${headNote}`,
+    '',
+    '## Verification Evidence',
+    '',
+    '- [ ] `python -B -m unittest discover -s tests -v` passed',
+    '- [ ] `python -B examples/queue/mutations.py` caught 5/5 regressions',
+    '- [ ] If workbench/plugin files changed: `npm run lint`, `npm run build`, and `npx tsx --test src/lib/factoryLogic.test.ts` passed',
+    `- [ ] Scoped check command: \`${draft.checkCommand.trim() || 'python -B -m unittest discover -s tests -v'}\``,
+    ...(criteriaLines.length > 0 ? ['', '### Acceptance Criteria', '', ...criteriaLines] : []),
+    '',
+    '## Blind Review & Findings',
+    '',
+    `- Reviewer findings reproduced: ${draft.evidence.trim() || 'none'}`,
+    `- Dismissed findings (with non-reproduction evidence): ${dismissedLine}`,
+    '',
+    '## Trust & Protected Paths',
+    '',
+    '- [ ] Does not commit run directories, generated patches, `.jsonl` traces, or provider keys',
+    '- [ ] Preserves `python -m factory demo` offline with Python stdlib + Git',
+    '- [ ] Protected paths (`.factory/`, `.github/workflows/`) untouched unless explicitly approved by the repo owner',
+    '- [ ] Human owner reviewed diff and approved merge (no automated landing)',
+    '',
+  ].join('\n');
+
+  const safeTitle = prTitle.replace(/"/g, '\\"');
+  const gitCommands = [
+    `git switch -c ${branch}`,
+    `# Run owner checks locally before committing:`,
+    draft.checkCommand.trim() || 'python -B -m unittest discover -s tests -v && python -B examples/queue/mutations.py',
+    `git add -- ${slice.split(',')[0].trim() || '.'}`,
+    `git commit -m "${safeTitle}"`,
+    `# Human operator reviews git diff main..HEAD, then pushes when ready:`,
+    `git push -u origin ${branch}`,
+  ].join('\n');
+
+  const ghCommand = [
+    `gh pr create \\`,
+    `  --base main \\`,
+    `  --head ${branch} \\`,
+    `  --title "${safeTitle}" \\`,
+    `  --body-file /tmp/pr-body.md`,
+  ].join('\n');
+
+  return {
+    branch,
+    prTitle,
+    prBody,
+    gitCommands,
+    ghCommand,
+  };
+}
+
+

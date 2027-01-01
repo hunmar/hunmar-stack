@@ -38,6 +38,16 @@ export interface LandedRecord {
   dismissed: Array<{ bug: BugFinding; reason: string }>;
 }
 
+export interface CodeModeTraceEvent {
+  id: string;
+  step: number;
+  depth: number;
+  kind: 'codemode_repl' | 'subagent_call' | 'codemode_edit' | 'blind_review';
+  title: string;
+  snippet: string;
+  outcome: string;
+}
+
 export interface RunSnapshot {
   id: string;
   title: string;
@@ -48,6 +58,7 @@ export interface RunSnapshot {
   currentBranch: string;
   repoClean: boolean;
   round: number;
+  availableRounds?: number[];
   brief: string;
   candidates: {
     A: CandidateSnapshot;
@@ -56,6 +67,7 @@ export interface RunSnapshot {
   reviewerCount: number;
   landed: LandedRecord | null;
   finalLog: string;
+  codeModeTrace?: CodeModeTraceEvent[];
   createdAt: number;
   cliOutput?: string;
 }
@@ -172,3 +184,31 @@ export interface ScoredTrial {
     outcome: 'candidate_win' | 'current_win' | 'tie';
   }>;
 }
+
+export type PullRequestLane = 'codex' | 'opencode-v2' | 'paired-ab';
+
+export type PullRequestStatus =
+  | 'draft'
+  | 'checks_passing'
+  | 'ready_for_human'
+  | 'merged';
+
+export interface PullRequestItem {
+  id: string;
+  title: string;
+  branch: string;
+  lane: PullRequestLane;
+  slice: string;
+  status: PullRequestStatus;
+  baseSha?: string;
+  headSha?: string;
+  goal: string;
+  evidence: string;
+  scope: string;
+  criteria: string[];
+  checkCommand: string;
+  handoffNote: string;
+  dismissedCount?: number;
+  updatedAt: number;
+}
+

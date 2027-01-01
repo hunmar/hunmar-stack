@@ -2,12 +2,17 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   buildHandoffBrief,
+  buildPullRequestPacket,
+  derivePipelineStages,
   describeRlmDepth,
   evaluateLandingGate,
+  filterPaletteCommands,
   parseUnifiedDiff,
+  slugifyBranchName,
+  summarizeCodeModeTrace,
   validateBallot,
 } from './factoryLogic';
-import type { CandidateSnapshot } from './types';
+import type { CandidateSnapshot, RunSnapshot } from './types';
 
 const SAMPLE_PATCH = `diff --git a/scheduler.py b/scheduler.py
 index 1234567..abcdef0 100644
@@ -140,3 +145,103 @@ test('buildHandoffBrief includes required Acceptance criteria section for factor
   assert.match(brief, /Prints exact file count/);
   assert.match(brief, /anonymous A\/B diffs/);
 });
+
+test('derivePipelineStages advances Land to active when blind reviews complete and to done when landed', () => {
+  const baseRun: RunSnapshot = {
+    id: 'queue-1',
+    title: 'Fix queue',
+    branch: 'main',
+    base: '1111111111111111111111111111111111111111',
+    shortBase: '111111111111',
+    currentHead: '1111111111111111111111111111111111111111',
+    currentBranch: 'main',
+    repoClean: true,
+    round: 1,
+    brief: '',
+    candidates: {
+      A: makeCandidate({ side: 'A', passed: true }),
+      B: makeCandidate({ side: 'B', passed: false }),
+    },
+    reviewerCount: 2,
+    landed: null,
+    finalLog: '',
+    createdAt: 0,
+  };
+
+  const pendingStages = derivePipelineStages(baseRun);
+  assert.equal(pendingStages.find((s) => s.id === 'split')?.status, 'done');
+  assert.equal(pendingStages.find((s) => s.id === 'land')?.status, 'active');
+
+  const landedStages = derivePipelineStages({
+    ...baseRun,
+    landed: { base: baseRun.base, sha: baseRun.candidates.A.sha, side: 'A', dismissed: [] },
+  });
+  assert.equal(landedStages.find((s) => s.id === 'land')?.status, 'done');
+  assert.equal(landedStages.find((s) => s.id === 'improve')?.status, 'active');
+});
+
+test('filterPaletteCommands matches across title, category, and keywords', () => {
+  const cmds = [
+    { id: '1', title: 'Run Owner Verification', category: 'Enforce', keywords: 'unittest mutations' },
+    { id: '2', title: 'Open Desktop Plugin', category: 'Extension', keywords: 'plugin.toml gui' },
+  ];
+  assert.equal(filterPaletteCommands(cmds, 'mutations').length, 1);
+  assert.equal(filterPaletteCommands(cmds, 'plugin.toml')[0].id, '2');
+  assert.equal(filterPaletteCommands(cmds, '').length, 2);
+});
+
+test('summarizeCodeModeTrace checks recursion depth ceiling accurately', () => {
+  const events = [
+    { id: '1', step: 1, depth: 0, kind: 'codemode_repl' as const, title: 'Read', snippet: '', outcome: '' },
+    { id: '2', step: 2, depth: 3, kind: 'subagent_call' as const, title: 'Child', snippet: '', outcome: '' },
+  ];
+  assert.deepEqual(summarizeCodeModeTrace(events, 10), {
+    steps: 2,
+    maxDepth: 3,
+    subagentCalls: 1,
+    withinCeiling: true,
+  });
+  assert.equal(summarizeCodeModeTrace(events, 2).withinCeiling, false);
+});
+
+test('slugifyBranchName maps collaboration lanes to clean topic branch prefixes', () => {
+  assert.equal(slugifyBranchName('Add Diff Summary Line!', 'codex'), 'codex/add-diff-summary-line');
+  assert.equal(
+    slugifyBranchName('Upgrade Code Mode Trace Panel', 'opencode-v2'),
+    'opencode/upgrade-code-mode-trace-panel',
+  );
+  assert.equal(slugifyBranchName('   ', 'paired-ab'), 'factory/scoped-change');
+});
+
+test('buildPullRequestPacket generates template-compliant PR body and human-gated commands', () => {
+  const packet = buildPullRequestPacket(
+    {
+      title: 'Clamp negative worker slots in queue scheduler',
+      owner: 'codex',
+      slice: 'examples/queue/project/scheduler.py',
+      goal: 'Prevent negative slicing when running exceeds pool size.',
+      evidence: 'next_batch([1, 2], 4) returned [1] instead of [].',
+      scope: 'Keep stdlib-only and leave .factory/ untouched.',
+      criteria: ['next_batch([1, 2], 4) == []', 'All 5/5 mutations caught'],
+      checkCommand: 'python -B -m unittest discover -s tests -v',
+    },
+    {
+      baseSha: '111111111111',
+      headSha: 'abcdef1234567890',
+      dismissedCount: 1,
+    },
+  );
+
+  assert.equal(packet.branch, 'codex/clamp-negative-worker-slots-in-queue-scheduler');
+  assert.match(packet.prBody, /## Summary/);
+  assert.match(packet.prBody, /## Verification Evidence/);
+  assert.match(packet.prBody, /## Blind Review & Findings/);
+  assert.match(packet.prBody, /## Trust & Protected Paths/);
+  assert.match(packet.prBody, /abcdef123456/);
+  assert.match(packet.prBody, /1 finding\(s\) documented/);
+  assert.match(packet.gitCommands, /git switch -c codex\/clamp-negative-worker-slots-in-queue-scheduler/);
+  assert.match(packet.ghCommand, /gh pr create/);
+  assert.match(packet.ghCommand, /--base main/);
+});
+
+

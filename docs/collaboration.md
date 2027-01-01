@@ -39,13 +39,35 @@ a second agent session):
    a landing after inspecting the diff, logs, and reviewer findings and typing
    the exact 12-character commit SHA.
 
-## 3. Recommended Multi-Agent Division of Labor
+## 3. Continuous PR Loop (Codex ↔ OpenCode v2 ↔ Human)
 
-- **Codex**: Great for disciplined, minimal Python CLI slices, refactoring tests,
-  tightening Git edge cases, and auditing `factory/` invariants.
-- **OpenCode v2 (Code Mode + `subagent_depth: 10`)**: Great for inspecting large
-  codebases inside the REPL, narrowing failures programmatically, running
-  independent parallel implementations, and hosting the Desktop GUI plugin.
+Use short-lived, single-slice pull requests so Codex and OpenCode v2 sessions
+can collaborate continuously without conflicting edits on `main`:
+
+1. **Branch by slice and lane**:
+   - `codex/<short-slug>` for Python CLI (`factory/`, `tests/`, `examples/queue/`).
+   - `opencode/<short-slug>` for OpenCode Desktop plugin and visual workbench (`plugins/hunmar-desktop/`, `server.ts`, `src/`).
+   - `factory/<short-slug>` for paired blind A/B runs verified through `python -m factory`.
+2. **Keep every PR narrow and reversible**: One logical change per PR. Rebase
+   on the latest `main` before requesting review if the base moved.
+3. **Require green CI on both slices**: Every PR runs the cross-OS Python CLI
+   + 5/5 mutation job (`verify`) and the TypeScript lint/test/build job
+   (`verify-workbench`) in `.github/workflows/ci.yml`.
+4. **Use `.github/PULL_REQUEST_TEMPLATE.md` for handoffs**: Include exact
+   reproduction evidence, verification output, and any dismissed blind-review
+   findings. Leave follow-up tasks as explicit PR comments or a new task brief.
+5. **Human-only merge gate**: Neither Codex nor OpenCode pushes to `main` or
+   auto-merges a PR. The human owner pushes local topic branches, reviews the
+   final diff, and merges through GitHub branch protection / merge queue.
+
+## 4. Suggested Division of Labor
+
+- **Codex**: Minimal Python CLI slices, test hardening, Git edge-case audits,
+  and keeping `factory/` strictly stdlib + Git.
+- **OpenCode v2 (Code Mode + `subagent_depth: 10`)**: Large-input REPL
+  investigations, independent paired builds, OpenCode Desktop plugin extensions,
+  and visual review tooling.
 - **Human Owner**: Owns `.factory/` tradeoffs, approves design changes affecting
-  interfaces/auth/data, reproduces or dismisses reviewer findings, and holds the
-  only key to land commits locally.
+  interfaces/auth/data, reproduces or dismisses reviewer findings, and merges
+  approved PRs.
+

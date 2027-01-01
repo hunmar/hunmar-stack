@@ -1,0 +1,5 @@
+# Protected owner-controlled factory decisions, CI gates, and agent contract.
+# Replace @owner with your GitHub handle before enforcing branch protection.
+/.factory/ @owner
+/.github/workflows/ @owner
+/AGENTS.md @owner

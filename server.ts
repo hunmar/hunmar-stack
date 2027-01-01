@@ -115,6 +115,22 @@ async function createApp() {
     }
   });
 
+  app.post('/api/runs/:id/repair', async (req, res) => {
+    try {
+      const runId = safeParam(req.params.id);
+      const side = req.body?.side === 'A' || req.body?.side === 'B' ? req.body.side : '';
+      if (!side) {
+        res.status(400).json({ error: 'Candidate side must be A or B.' });
+        return;
+      }
+      const feedback = typeof req.body?.feedback === 'string' ? req.body.feedback : '';
+      const data = await runBridge(['repair-round2', runId, side], { feedback });
+      res.json(data);
+    } catch (err) {
+      res.status(400).json({ error: (err as Error).message });
+    }
+  });
+
   app.post('/api/verify', async (_req, res) => {
     try {
       const data = await runBridge(['verify-factory']);

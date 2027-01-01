@@ -7,18 +7,22 @@ import {
   GitMerge,
   Lock,
   Play,
+  RotateCcw,
   Terminal,
   XCircle,
 } from 'lucide-react';
-import { evaluateLandingGate } from '../lib/factoryLogic';
-import type { RunSnapshot, RunSummary } from '../lib/types';
+import { evaluateLandingGate, summarizeCodeModeTrace } from '../lib/factoryLogic';
+import type { RunSnapshot, RunSummary, WorkbenchView } from '../lib/types';
 import { DiffViewer } from './DiffViewer';
+import { PipelineStepper } from './PipelineStepper';
 
 interface ReviewLandViewProps {
   runs: RunSummary[];
   activeRun: RunSnapshot | null;
   loadingRun: boolean;
   creatingDemo: boolean;
+  depthCeiling: number;
+  onNavigate: (view: WorkbenchView) => void;
   onSelectRun: (id: string) => void;
   onCreateDemo: () => void;
   onLandCandidate: (payload: {
@@ -26,6 +30,7 @@ interface ReviewLandViewProps {
     confirmSha: string;
     dismissedReasons: string[];
   }) => Promise<void>;
+  onRepairRound2: (payload: { side: 'A' | 'B'; feedback: string }) => Promise<void>;
 }
 
 export function ReviewLandView({
@@ -33,18 +38,24 @@ export function ReviewLandView({
   activeRun,
   loadingRun,
   creatingDemo,
+  depthCeiling,
+  onNavigate,
   onSelectRun,
   onCreateDemo,
   onLandCandidate,
+  onRepairRound2,
 }: ReviewLandViewProps) {
   const [selectedSide, setSelectedSide] = useState<'A' | 'B'>('A');
   const [compareMode, setCompareMode] = useState<'side-by-side' | 'focused'>('side-by-side');
-  const [detailTab, setDetailTab] = useState<'diff' | 'logs' | 'brief'>('diff');
+  const [detailTab, setDetailTab] = useState<'diff' | 'logs' | 'trace' | 'brief'>('diff');
   const [confirmSha, setConfirmSha] = useState('');
   const [dismissedReasons, setDismissedReasons] = useState<string[]>([]);
   const [landing, setLanding] = useState(false);
   const [landError, setLandError] = useState<string | null>(null);
-  const [sentBackNotice, setSentBackNotice] = useState<string | null>(null);
+  const [repairOpen, setRepairOpen] = useState(false);
+  const [repairFeedback, setRepairFeedback] = useState('');
+  const [repairing, setRepairing] = useState(false);
+  const [repairError, setRepairError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!activeRun) return;
@@ -57,14 +68,16 @@ export function ReviewLandView({
     setConfirmSha('');
     setDismissedReasons([]);
     setLandError(null);
-    setSentBackNotice(null);
-  }, [activeRun?.id]);
+    setRepairOpen(false);
+    setRepairFeedback('');
+    setRepairError(null);
+  }, [activeRun?.id, activeRun?.round]);
 
   useEffect(() => {
     setConfirmSha('');
     setDismissedReasons([]);
     setLandError(null);
-    setSentBackNotice(null);
+    setRepairError(null);
   }, [selectedSide]);
 
   if (loadingRun && !activeRun) {
@@ -118,7 +131,6 @@ export function ReviewLandView({
   async function handleSubmitLand(e: React.FormEvent) {
     e.preventDefault();
     setLandError(null);
-    setSentBackNotice(null);
     setLanding(true);
     try {
       await onLandCandidate({
@@ -134,12 +146,32 @@ export function ReviewLandView({
     }
   }
 
+  async function handleSubmitRepair(e: React.FormEvent) {
+    e.preventDefault();
+    setRepairError(null);
+    setRepairing(true);
+    try {
+      await onRepairRound2({ side: selectedSide, feedback: repairFeedback });
+      setRepairOpen(false);
+      setRepairFeedback('');
+    } catch (err) {
+      setRepairError((err as Error).message);
+    } finally {
+      setRepairing(false);
+    }
+  }
+
+  const traceEvents = activeRun.codeModeTrace ?? [];
+  const traceSummary = summarizeCodeModeTrace(traceEvents, depthCeiling);
+
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
+      <PipelineStepper run={activeRun} onNavigate={onNavigate} />
+
       {/* Run summary & run switcher bar */}
       <section className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6">
-        <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
-          <div className="min-w-0">
+        <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
+          <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
               <span>Round {activeRun.round} of 2</span>
               <span aria-hidden="true">·</span>
@@ -156,15 +188,15 @@ export function ReviewLandView({
             </h1>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto min-w-0">
+          <div className="flex items-center gap-2 w-full xl:w-auto min-w-0 shrink-0">
             {runs.length > 0 && (
-              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 w-full sm:w-auto min-w-0">
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400 w-full xl:w-auto min-w-0">
                 <span className="whitespace-nowrap shrink-0">Active run</span>
                 <select
                   aria-label="Select active run"
                   value={activeRun.id}
                   onChange={(e) => onSelectRun(e.target.value)}
-                  className="min-w-0 flex-1 sm:flex-none max-w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                  className="min-w-0 flex-1 xl:flex-none xl:w-56 max-w-full truncate rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
                 >
                   {runs.map((run) => (
                     <option key={run.id} value={run.id}>
@@ -254,6 +286,7 @@ export function ReviewLandView({
               [
                 ['diff', 'Anonymous Patches'],
                 ['logs', 'Fresh-Clone Check Logs'],
+                ['trace', 'Code Mode & RLM Trace'],
                 ['brief', 'Task Brief & Rules'],
               ] as const
             ).map(([key, label]) => (
@@ -368,6 +401,48 @@ export function ReviewLandView({
           </div>
         )}
 
+        {detailTab === 'trace' && (
+          <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 space-y-5 min-w-0">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                  OpenCode v2 Code Mode & RLM Execution Trace (Round {activeRun.round})
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  Summarizes REPL file reads, bounded child <code className="font-mono">agent()</code>{' '}
+                  calls, and tool-free blind review dispatch without exposing builder identity.
+                </p>
+              </div>
+              <div className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
+                {traceSummary.steps} steps · max depth {traceSummary.maxDepth}/{depthCeiling} ·{' '}
+                {traceSummary.withinCeiling ? 'within ceiling' : 'ceiling exceeded'}
+              </div>
+            </div>
+
+            <ol className="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
+              {traceEvents.map((ev) => (
+                <li key={ev.id} className="py-4 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-medium text-slate-900 dark:text-slate-100">
+                      <span className="font-mono text-slate-400 mr-2 tabular-nums">
+                        {String(ev.step).padStart(2, '0')}
+                      </span>
+                      {ev.title}
+                    </span>
+                    <span className="font-mono text-slate-500 dark:text-slate-400 tabular-nums">
+                      {ev.kind} · depth {ev.depth}/{depthCeiling}
+                    </span>
+                  </div>
+                  <pre className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0B0F17] px-3 py-2 text-xs font-mono text-slate-700 dark:text-slate-300 overflow-x-auto">
+                    {ev.snippet}
+                  </pre>
+                  <div className="text-xs text-slate-600 dark:text-slate-400">{ev.outcome}</div>
+                </li>
+              ))}
+            </ol>
+          </div>
+        )}
+
         {detailTab === 'brief' && (
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-6 min-w-0">
             <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
@@ -470,6 +545,15 @@ export function ReviewLandView({
                     {activeRun.landed.base.slice(0, 12)} → {activeRun.landed.sha.slice(0, 12)}
                   </div>
                   <div>HEAD verified · landed.json written · No remote push performed</div>
+                </div>
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('collaboration')}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-emerald-300 dark:border-emerald-800 bg-white dark:bg-slate-900 px-3 py-1.5 text-xs font-medium text-emerald-900 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 transition-colors cursor-pointer"
+                  >
+                    Prepare PR Handoff
+                  </button>
                 </div>
               </div>
 
@@ -579,12 +663,6 @@ export function ReviewLandView({
                 </div>
               )}
 
-              {sentBackNotice && (
-                <div className="rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
-                  {sentBackNotice}
-                </div>
-              )}
-
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="submit"
@@ -594,19 +672,25 @@ export function ReviewLandView({
                   <GitMerge className="h-3.5 w-3.5" />
                   {landing ? 'Rechecking & Landing...' : `Approve & Land Candidate ${selectedSide}`}
                 </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setConfirmSha('');
-                    setLandError(null);
-                    setSentBackNotice(
-                      `Landing halted for Candidate ${selectedSide}. Write feedback to feedback-1.md / feedback-2.md and run round 2, or revisit the task brief.`,
-                    );
-                  }}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                >
-                  Decline / Send Back
-                </button>
+                {activeRun.round < 2 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRepairOpen((prev) => !prev);
+                      setRepairError(null);
+                      if (!repairFeedback && candidate.bugs.length > 0) {
+                        const first = candidate.bugs[0];
+                        setRepairFeedback(
+                          `Reproduce ${first.steps}: expected ${first.expected}, observed ${first.actual}. Clamp free slots before slicing.`,
+                        );
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 px-4 py-2 text-xs font-medium text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    Send Back for Round 2 Repair
+                  </button>
+                )}
               </div>
 
               {!gate.ready && (
@@ -614,6 +698,61 @@ export function ReviewLandView({
                   Next gate requirement: {gate.blockers[0]}
                 </p>
               )}
+            </form>
+          )}
+
+          {!activeRun.landed && activeRun.round < 2 && repairOpen && (
+            <form
+              onSubmit={handleSubmitRepair}
+              className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3"
+            >
+              <div className="space-y-1">
+                <label
+                  htmlFor="round2-feedback-input"
+                  className="block text-xs font-semibold text-slate-900 dark:text-slate-100"
+                >
+                  Round 2 builder feedback for Candidate {selectedSide}
+                </label>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Writes a private feedback file for this candidate, runs a fresh Round 2 check in
+                  isolated clones, and invalidates Round 1 reviews.
+                </p>
+                <textarea
+                  id="round2-feedback-input"
+                  rows={3}
+                  value={repairFeedback}
+                  onChange={(e) => setRepairFeedback(e.target.value)}
+                  placeholder="Describe the exact failing input and expected behavior..."
+                  className="w-full rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 p-2.5 text-xs text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
+                />
+              </div>
+
+              {repairError && (
+                <div
+                  role="alert"
+                  className="rounded-md border border-rose-200 dark:border-rose-900/70 bg-rose-50 dark:bg-rose-950/30 px-3 py-2 text-xs text-rose-800 dark:text-rose-300"
+                >
+                  {repairError}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="submit"
+                  disabled={repairing}
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 px-3.5 py-2 text-xs font-medium text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  {repairing ? 'Running Round 2 Check...' : 'Run Round 2 Repair'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRepairOpen(false)}
+                  className="px-3 py-2 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
+                >
+                  Cancel
+                </button>
+              </div>
             </form>
           )}
         </div>

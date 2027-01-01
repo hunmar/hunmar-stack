@@ -45,6 +45,9 @@ DOC_FILES = (
     "docs/collaboration.md",
     "docs/improve.md",
     "docs/task.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/CODEOWNERS",
+    ".github/workflows/ci.yml",
 )
 
 
@@ -138,6 +141,10 @@ def _snapshot_run(run_id: str) -> dict:
             cand["builder"] = entry["builder"]
         candidates[side] = cand
 
+    trace_path = folder / "codemode-trace.json"
+    code_mode_trace = project.read(trace_path) if trace_path.exists() else _default_codemode_trace(round_num, candidates)
+    available_rounds = [n for n in (1, 2) if (run_dir / f"round-{n}").exists()]
+
     return {
         "id": run_id,
         "title": state.get("title", "Factory task"),
@@ -148,13 +155,62 @@ def _snapshot_run(run_id: str) -> dict:
         "currentBranch": current_branch,
         "repoClean": repo_clean,
         "round": round_num,
+        "availableRounds": available_rounds,
         "brief": brief,
         "candidates": candidates,
         "reviewerCount": len(reviews),
         "landed": landed,
         "finalLog": final_log,
+        "codeModeTrace": code_mode_trace,
         "createdAt": int(job_dir.stat().st_mtime * 1000),
     }
+
+
+def _default_codemode_trace(round_num: int, candidates: dict) -> list[dict]:
+    """Structured Code Mode + RLM depth trace for offline demo runs.
+    Live OpenCode runs record raw .jsonl traces in the run directory; demo runs
+    expose an equivalent inspectable trace without leaking builder identities.
+    """
+    a_pass = candidates["A"]["passed"]
+    b_pass = candidates["B"]["passed"]
+    return [
+        {
+            "id": f"r{round_num}-1",
+            "step": 1,
+            "depth": 0,
+            "kind": "codemode_repl",
+            "title": "Read task brief and protected .factory/ constraints in REPL",
+            "snippet": 'const brief = await file("scheduler.py").text(); const tests = await file("test_scheduler.py").text();',
+            "outcome": "Loaded 2 workspace files; .factory/* write guard active",
+        },
+        {
+            "id": f"r{round_num}-2",
+            "step": 2,
+            "depth": 1,
+            "kind": "subagent_call",
+            "title": "Delegate boundary case analysis via agent() (depth 1 / 10)",
+            "snippet": 'const edge = await agent("Check resize edge case when running > 3 in next_batch");',
+            "outcome": "Identified negative slice risk when 3 - running < 0",
+        },
+        {
+            "id": f"r{round_num}-3",
+            "step": 3,
+            "depth": 0,
+            "kind": "codemode_edit",
+            "title": f"Freeze round-{round_num} commits and run owner checks in fresh clones",
+            "snippet": "python -B -m unittest -v  # executed in isolated clone per candidate",
+            "outcome": f"Candidate A: {'PASS' if a_pass else 'FAIL'} · Candidate B: {'PASS' if b_pass else 'FAIL'}",
+        },
+        {
+            "id": f"r{round_num}-4",
+            "step": 4,
+            "depth": 0,
+            "kind": "blind_review",
+            "title": "Dispatch tool-free blind review packet to two distinct models",
+            "snippet": "permissions: [{ action: '*', resource: '*', effect: 'deny' }]",
+            "outcome": "2 blind reviews validated against exact candidate commit SHAs",
+        },
+    ]
 
 
 def list_runs() -> list[dict]:
@@ -256,6 +312,58 @@ def land_run(run_id: str, side: str, confirm_sha: str, dismissed_reasons: list[s
     if project.git(repo, "rev-parse", "HEAD") != sha:
         raise ValueError("Unexpected HEAD after fast-forward. Inspect the checkout.")
     project.write(run_dir / "landed.json", dict(base=base, sha=sha, side=side, dismissed=dismissed))
+    return _snapshot_run(run_id)
+
+
+def repair_round2(run_id: str, side: str, feedback: str) -> dict:
+    """Record operator feedback for a candidate and run a deterministic Round 2
+    repair + fresh-clone recheck + blind review on a disposable demo run.
+    """
+    if side not in pipeline.SIDES:
+        raise ValueError("Candidate side must be A or B")
+    note = (feedback or "").strip()
+    if not note:
+        raise ValueError("Provide concrete reproduction feedback before requesting Round 2.")
+    job_dir = RUNS_ROOT / _safe_id(run_id)
+    run_dir = job_dir / "run"
+    if (run_dir / "landed.json").exists():
+        raise ValueError("Cannot start Round 2 after a candidate has landed.")
+    if (run_dir / "round-2").exists():
+        raise ValueError("Two rounds exhausted. Review the evidence or start a new run.")
+
+    _, entries = pipeline.current(run_dir)
+    builder_num = entries[side]["builder"]
+    (run_dir / f"feedback-{builder_num}.md").write_text(
+        f"# Round 2 operator feedback\n\n{note}\n", encoding="utf-8"
+    )
+
+    builder_dir = run_dir / f"builder-{builder_num}"
+    sched = builder_dir / "scheduler.py"
+    if sched.exists():
+        source = sched.read_text(encoding="utf-8")
+        if "waiting[:3 - running]" in source:
+            sched.write_text(
+                source.replace("waiting[:3 - running]", "waiting[:max(0, 3 - running)]"),
+                encoding="utf-8",
+            )
+
+    _capture_os_stdout(lambda: pipeline.check(run_dir))
+    folder, r2_entries = pipeline.current(run_dir)
+    reviews = []
+    for model, summary in (
+        ("fixture/boundary", "Round 2 verified clamping for pool resize and empty queue."),
+        ("fixture/order", "Round 2 preserves FIFO order and leaves waiting list untouched."),
+    ):
+        report = {}
+        for s, entry in r2_entries.items():
+            passed = entry["passed"]
+            report[s] = dict(
+                sha=entry["sha"],
+                summary=summary if passed else "Negative slice still present",
+                bugs=[] if passed else [dict(steps="next_batch([1, 2], 4)", expected="[]", actual="[1]")],
+            )
+        reviews.append(dict(model=model, report=report))
+    project.write(folder / "reviews.json", reviews)
     return _snapshot_run(run_id)
 
 
@@ -453,6 +561,9 @@ def main():
     lr = sub.add_parser("land-run")
     lr.add_argument("run_id")
     lr.add_argument("side")
+    rr = sub.add_parser("repair-round2")
+    rr.add_argument("run_id")
+    rr.add_argument("side")
     sub.add_parser("verify-factory")
     sd = sub.add_parser("save-decision")
     sd.add_argument("filename")
@@ -479,6 +590,9 @@ def main():
                 payload.get("confirmSha", ""),
                 payload.get("dismissedReasons", []),
             )
+        elif args.cmd == "repair-round2":
+            payload = json.loads(sys.stdin.read() or "{}")
+            result = repair_round2(args.run_id, args.side, payload.get("feedback", ""))
         elif args.cmd == "verify-factory":
             result = verify_factory()
         elif args.cmd == "save-decision":

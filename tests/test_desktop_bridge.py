@@ -88,6 +88,37 @@ class DesktopBridgeTests(unittest.TestCase):
         if job_dir.exists():
             shutil.rmtree(job_dir, ignore_errors=True)
 
+    def test_round2_repair_creates_round2_and_respects_limit(self):
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            snap = desktop_bridge.create_demo_run("repair-test")
+            failing = next(s for s, c in snap["candidates"].items() if not c["passed"])
+            with self.assertRaisesRegex(ValueError, "concrete reproduction feedback"):
+                desktop_bridge.repair_round2(snap["id"], failing, "   ")
+
+            r2 = desktop_bridge.repair_round2(
+                snap["id"],
+                failing,
+                "Clamp free slots with max(0, 3 - running) so running=4 returns [].",
+            )
+            self.assertEqual(r2["round"], 2)
+            self.assertEqual(r2["availableRounds"], [1, 2])
+            self.assertTrue(all(c["passed"] for c in r2["candidates"].values()))
+            self.assertTrue(len(r2["codeModeTrace"]) >= 4)
+
+            with self.assertRaisesRegex(ValueError, "Two rounds exhausted"):
+                desktop_bridge.repair_round2(snap["id"], "A", "Try round 3")
+
+    def test_overview_exposes_github_pr_configs(self):
+        ov = desktop_bridge.overview()
+        docs = ov["docs"]
+        for rel in (
+            ".github/PULL_REQUEST_TEMPLATE.md",
+            ".github/CODEOWNERS",
+            ".github/workflows/ci.yml",
+        ):
+            self.assertIn(rel, docs)
+            self.assertTrue(docs[rel].strip(), f"Expected non-empty content for {rel}")
+
 
 if __name__ == "__main__":
     unittest.main()

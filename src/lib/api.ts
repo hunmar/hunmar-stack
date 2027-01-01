@@ -35,6 +35,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  repairRound2: (id: string, payload: { side: 'A' | 'B'; feedback: string }) =>
+    request<RunSnapshot>(`/api/runs/${encodeURIComponent(id)}/repair`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   runVerification: () =>
     request<VerificationResult>('/api/verify', {
       method: 'POST',

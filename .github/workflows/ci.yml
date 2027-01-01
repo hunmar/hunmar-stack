@@ -24,3 +24,23 @@ jobs:
         run: python -B -m unittest discover -s tests -v
       - name: Check five deliberate regressions
         run: python -B examples/queue/mutations.py
+
+  verify-workbench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install workbench dependencies
+        run: npm ci
+      - name: Type-check workbench
+        run: npm run lint
+      - name: Run workbench pure-logic unit tests
+        run: npx tsx --test src/lib/factoryLogic.test.ts
+      - name: Build workbench bundle
+        run: npm run build
