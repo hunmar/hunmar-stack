@@ -38,11 +38,11 @@ const NAV_ITEMS: Array<{
   stage: string;
   icon: typeof GitCompareArrows;
 }> = [
-  { id: 'review', label: 'Review & Land', stage: 'Split · Land', icon: GitCompareArrows },
+  { id: 'review', label: 'Review & Land', stage: 'Temporary demo', icon: GitCompareArrows },
   { id: 'decisions', label: 'Decide & Enforce', stage: 'Decide · Enforce', icon: FileCheck2 },
   { id: 'opencode', label: 'OpenCode v2', stage: 'Code Mode · RLM', icon: SlidersHorizontal },
   { id: 'desktop-plugin', label: 'Desktop Plugin', stage: 'GUI Extension', icon: Plug },
-  { id: 'collaboration', label: 'Collaboration', stage: 'Codex + OpenCode', icon: GitFork },
+  { id: 'collaboration', label: 'Collaboration', stage: 'Agent handoff', icon: GitFork },
   { id: 'improve', label: 'Skill Trials', stage: 'Improve', icon: Scale },
 ];
 
@@ -77,6 +77,8 @@ export function App() {
   const [activeRun, setActiveRun] = useState<RunSnapshot | null>(null);
   const [loadingRun, setLoadingRun] = useState(true);
   const [creatingDemo, setCreatingDemo] = useState(false);
+  const [updatingRun, setUpdatingRun] = useState(false);
+  const busy = loadingRun || creatingDemo || updatingRun;
   const [verification, setVerification] = useState<VerificationResult | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -91,6 +93,10 @@ export function App() {
       window.localStorage.setItem('hunmar-theme', 'light');
     }
   }, [dark]);
+
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [view]);
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
@@ -149,6 +155,7 @@ export function App() {
   }, []);
 
   const handleCreateDemo = useCallback(async () => {
+    if (busy) return;
     setCreatingDemo(true);
     setBannerError(null);
     try {
@@ -162,9 +169,10 @@ export function App() {
     } finally {
       setCreatingDemo(false);
     }
-  }, []);
+  }, [busy]);
 
   const handleSelectRun = useCallback(async (id: string) => {
+    if (busy) return;
     setLoadingRun(true);
     setBannerError(null);
     try {
@@ -176,26 +184,36 @@ export function App() {
     } finally {
       setLoadingRun(false);
     }
-  }, []);
+  }, [busy]);
 
   const handleLandCandidate = useCallback(
     async (payload: { side: 'A' | 'B'; confirmSha: string; dismissedReasons: string[] }) => {
-      if (!activeRun) return;
-      const updated = await api.landRun(activeRun.id, payload);
-      setActiveRun(updated);
-      await refreshRuns(updated.id);
+      if (!activeRun || busy) return;
+      setUpdatingRun(true);
+      try {
+        const updated = await api.landRun(activeRun.id, { ...payload, expectedRound: activeRun.round });
+        setActiveRun(updated);
+        await refreshRuns(updated.id);
+      } finally {
+        setUpdatingRun(false);
+      }
     },
-    [activeRun, refreshRuns],
+    [activeRun, busy, refreshRuns],
   );
 
   const handleRepairRound2 = useCallback(
     async (payload: { side: 'A' | 'B'; feedback: string }) => {
-      if (!activeRun) return;
-      const updated = await api.repairRound2(activeRun.id, payload);
-      setActiveRun(updated);
-      await refreshRuns(updated.id);
+      if (!activeRun || busy) return;
+      setUpdatingRun(true);
+      try {
+        const updated = await api.repairRound2(activeRun.id, payload);
+        setActiveRun(updated);
+        await refreshRuns(updated.id);
+      } finally {
+        setUpdatingRun(false);
+      }
     },
-    [activeRun, refreshRuns],
+    [activeRun, busy, refreshRuns],
   );
 
   const handleRunVerification = useCallback(async () => {
@@ -270,8 +288,8 @@ export function App() {
 
   return (
     <div className="min-h-screen flex overflow-x-clip bg-[#FAFAFA] dark:bg-[#0B0F17] text-slate-900 dark:text-slate-100">
-      {/* Desktop Sidebar (OpenCode Desktop Workspace Rail) */}
-      <aside className="hidden lg:flex lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
+      {/* Desktop Sidebar */}
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-dvh lg:overflow-y-auto lg:flex-col lg:w-64 lg:shrink-0 border-r border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]">
         <div className="h-14 px-5 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
           <span className="text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
             Hunmar Stack
@@ -319,7 +337,7 @@ export function App() {
         {/* Recent Runs Session Rail */}
         <div className="flex-1 overflow-y-auto px-3 pt-2 pb-4 border-t border-slate-100 dark:border-slate-800/80">
           <div className="px-2 pb-2 text-[11px] font-medium text-slate-400 dark:text-slate-500">
-            Recent Factory Runs
+            Recent demo runs
           </div>
           <div className="space-y-1">
             {runs.slice(0, 6).map((run) => {
@@ -328,6 +346,7 @@ export function App() {
                 <button
                   key={run.id}
                   type="button"
+                  disabled={busy}
                   onClick={() => handleSelectRun(run.id)}
                   className={`w-full text-left rounded-md px-2.5 py-2 transition-colors cursor-pointer ${
                     isCurrent
@@ -468,7 +487,7 @@ export function App() {
           <button
             type="button"
             onClick={handleCreateDemo}
-            disabled={creatingDemo}
+            disabled={busy}
             className="inline-flex items-center gap-1.5 rounded-lg bg-[#1E3A8A] px-3.5 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Play className="h-3.5 w-3.5" />
@@ -495,8 +514,10 @@ export function App() {
 
           {view === 'review' && (
             <ReviewLandView
+              key={activeRun && [activeRun.id, activeRun.round, activeRun.candidates.A.sha, activeRun.candidates.B.sha].join('/')}
               runs={runs}
               activeRun={activeRun}
+              busy={busy}
               loadingRun={loadingRun}
               creatingDemo={creatingDemo}
               depthCeiling={depthCeiling}

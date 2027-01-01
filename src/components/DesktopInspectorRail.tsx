@@ -28,7 +28,7 @@ export function DesktopInspectorRail({
   return (
     <aside
       aria-label="OpenCode Desktop inspector"
-      className="hidden xl:flex xl:flex-col xl:w-72 xl:shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]"
+      className="hidden xl:sticky xl:top-0 xl:h-dvh xl:flex xl:flex-col xl:w-72 xl:shrink-0 border-l border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827]"
     >
       <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
         <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 dark:text-slate-100">
@@ -69,7 +69,7 @@ export function DesktopInspectorRail({
               </span>
             </div>
             <div className="py-2 flex items-center justify-between">
-              <span className="text-slate-500 dark:text-slate-400">Observed max depth</span>
+              <span className="text-slate-500 dark:text-slate-400">Simulated max depth</span>
               <span className="font-mono text-slate-800 dark:text-slate-200 tabular-nums">
                 {summary.maxDepth} / {depthCeiling}
               </span>
@@ -136,8 +136,8 @@ export function DesktopInspectorRail({
             </button>
           </div>
           <p className="text-slate-600 dark:text-slate-400 leading-relaxed">
-            Manifest <code className="font-mono">plugins/hunmar-desktop/gui/plugin.toml</code>{' '}
-            exports <code className="font-mono">./gui-experimental</code> for OpenCode Desktop v2.2+.
+            In OpenCode Desktop 2.7.0, <code>/factory</code> shows project runs from <code>.runs/</code>.
+            This browser uses separate temporary demos.
           </p>
         </section>
       </div>

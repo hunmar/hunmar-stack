@@ -6,10 +6,14 @@
   "scripts": {
     "dev": "tsx server.ts",
     "build": "vite build",
-    "start": "node server.ts",
+    "start": "tsx server.ts",
+    "test": "node --test plugins/hunmar-desktop/tests/desktop-data.test.cjs && tsx --test src/lib/factoryLogic.test.ts",
     "lint": "tsc --noEmit"
   },
   "dependencies": {
+    "@fontsource-variable/dm-sans": "^6.0.2",
+    "@fontsource-variable/jetbrains-mono": "^6.0.3",
+    "@fontsource-variable/plus-jakarta-sans": "^6.0.2",
     "express": "^4.21.2",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",

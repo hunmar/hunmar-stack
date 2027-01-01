@@ -19,6 +19,7 @@ import { PipelineStepper } from './PipelineStepper';
 interface ReviewLandViewProps {
   runs: RunSummary[];
   activeRun: RunSnapshot | null;
+  busy: boolean;
   loadingRun: boolean;
   creatingDemo: boolean;
   depthCeiling: number;
@@ -36,6 +37,7 @@ interface ReviewLandViewProps {
 export function ReviewLandView({
   runs,
   activeRun,
+  busy,
   loadingRun,
   creatingDemo,
   depthCeiling,
@@ -45,7 +47,10 @@ export function ReviewLandView({
   onLandCandidate,
   onRepairRound2,
 }: ReviewLandViewProps) {
-  const [selectedSide, setSelectedSide] = useState<'A' | 'B'>('A');
+  // App remounts this view for each run, round and pair of commits.
+  const [selectedSide, setSelectedSide] = useState<'A' | 'B'>(
+    activeRun?.landed?.side ?? (activeRun?.candidates.A.passed ? 'A' : 'B'),
+  );
   const [compareMode, setCompareMode] = useState<'side-by-side' | 'focused'>('side-by-side');
   const [detailTab, setDetailTab] = useState<'diff' | 'logs' | 'trace' | 'brief'>('diff');
   const [confirmSha, setConfirmSha] = useState('');
@@ -58,25 +63,11 @@ export function ReviewLandView({
   const [repairError, setRepairError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!activeRun) return;
-    const defaultSide: 'A' | 'B' = activeRun.landed
-      ? activeRun.landed.side
-      : activeRun.candidates.A.passed
-        ? 'A'
-        : 'B';
-    setSelectedSide(defaultSide);
     setConfirmSha('');
     setDismissedReasons([]);
     setLandError(null);
     setRepairOpen(false);
     setRepairFeedback('');
-    setRepairError(null);
-  }, [activeRun?.id, activeRun?.round]);
-
-  useEffect(() => {
-    setConfirmSha('');
-    setDismissedReasons([]);
-    setLandError(null);
     setRepairError(null);
   }, [selectedSide]);
 
@@ -99,14 +90,13 @@ export function ReviewLandView({
           No active factory run yet
         </h2>
         <p className="mt-2 max-w-lg mx-auto text-sm text-slate-600 dark:text-slate-400">
-          Launch an offline demo run using Python standard library and Git. Two isolated builders
-          propose fixes, fresh clones run owner checks, and anonymous patches await your human
-          approval.
+          Start an offline demo in a temporary repository with simulated builders and reviewers.
+          To inspect project runs under <code>.runs/</code>, use <code>/factory</code> in OpenCode Desktop.
         </p>
         <button
           type="button"
           onClick={onCreateDemo}
-          disabled={creatingDemo}
+          disabled={busy}
           className="mt-6 inline-flex items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E40AF] disabled:opacity-60 transition-colors cursor-pointer"
         >
           <Play className="h-4 w-4" />
@@ -117,7 +107,7 @@ export function ReviewLandView({
   }
 
   const candidate = activeRun.candidates[selectedSide];
-  const baseMatchesHead = activeRun.currentHead === activeRun.base;
+  const baseMatchesHead = activeRun.currentHead === activeRun.base && activeRun.currentBranch === activeRun.branch;
   const gate = evaluateLandingGate({
     candidate,
     reviewerCount: activeRun.reviewerCount,
@@ -127,9 +117,12 @@ export function ReviewLandView({
     dismissedReasons,
     typedSha: confirmSha,
   });
+  const canLand = gate.ready && !busy && !repairOpen;
+  const canRepair = !activeRun.landed && activeRun.round === 1 && !busy && !!repairFeedback.trim();
 
   async function handleSubmitLand(e: React.FormEvent) {
     e.preventDefault();
+    if (!canLand) return;
     setLandError(null);
     setLanding(true);
     try {
@@ -138,16 +131,18 @@ export function ReviewLandView({
         confirmSha,
         dismissedReasons,
       });
-      setConfirmSha('');
     } catch (err) {
       setLandError((err as Error).message);
     } finally {
+      setConfirmSha('');
+      setDismissedReasons([]);
       setLanding(false);
     }
   }
 
   async function handleSubmitRepair(e: React.FormEvent) {
     e.preventDefault();
+    if (!canRepair) return;
     setRepairError(null);
     setRepairing(true);
     try {
@@ -173,13 +168,15 @@ export function ReviewLandView({
         <div className="flex flex-col xl:flex-row xl:items-start xl:justify-between gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
+              <span className="font-semibold">Temporary demo</span>
+              <span aria-hidden="true">·</span>
               <span>Round {activeRun.round} of 2</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono">Base {activeRun.shortBase}</span>
               <span aria-hidden="true">·</span>
               <span>Branch {activeRun.branch}</span>
               <span aria-hidden="true">·</span>
-              <span>{activeRun.reviewerCount} blind reviewers</span>
+              <span>{activeRun.reviewerCount} simulated reviewers</span>
               <span aria-hidden="true">·</span>
               <span>{activeRun.landed ? 'Landed locally (no push)' : 'Awaiting human approval'}</span>
             </div>
@@ -194,6 +191,7 @@ export function ReviewLandView({
                 <span className="whitespace-nowrap shrink-0">Active run</span>
                 <select
                   aria-label="Select active run"
+                  disabled={busy}
                   value={activeRun.id}
                   onChange={(e) => onSelectRun(e.target.value)}
                   className="min-w-0 flex-1 xl:flex-none xl:w-56 max-w-full truncate rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs font-mono text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-[#1E3A8A]"
@@ -220,6 +218,7 @@ export function ReviewLandView({
               <button
                 key={side}
                 type="button"
+                disabled={busy}
                 onClick={() => setSelectedSide(side)}
                 aria-pressed={isSelected}
                 className={`text-left rounded-lg border p-4 transition-colors cursor-pointer ${
@@ -286,7 +285,7 @@ export function ReviewLandView({
               [
                 ['diff', 'Anonymous Patches'],
                 ['logs', 'Fresh-Clone Check Logs'],
-                ['trace', 'Code Mode & RLM Trace'],
+                ['trace', 'Simulated Code Mode & RLM Trace'],
                 ['brief', 'Task Brief & Rules'],
               ] as const
             ).map(([key, label]) => (
@@ -406,11 +405,11 @@ export function ReviewLandView({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  OpenCode v2 Code Mode & RLM Execution Trace (Round {activeRun.round})
+                  Simulated Code Mode &amp; RLM trace (Round {activeRun.round})
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  Summarizes REPL file reads, bounded child <code className="font-mono">agent()</code>{' '}
-                  calls, and tool-free blind review dispatch without exposing builder identity.
+                  These example steps illustrate delegation and blind review. This offline demo
+                  uses scripted builders and reviewers without calling a model.
                 </p>
               </div>
               <div className="text-xs font-mono text-slate-600 dark:text-slate-400 tabular-nums">
@@ -525,7 +524,8 @@ export function ReviewLandView({
                 Human Landing Gate
               </h2>
               <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                Rechecks the exact commit in a fresh clone, fast-forwards locally, and never pushes.
+                Approval rechecks the commit and updates only this temporary demo repository.
+                Use <code>/factory</code> in OpenCode Desktop to inspect project runs.
               </p>
             </div>
             <Lock className="h-4 w-4 text-slate-400 shrink-0" />
@@ -614,6 +614,7 @@ export function ReviewLandView({
                       <input
                         type="text"
                         value={dismissedReasons[idx] || ''}
+                        disabled={busy || repairOpen}
                         onChange={(e) => {
                           const next = [...dismissedReasons];
                           next[idx] = e.target.value;
@@ -644,6 +645,7 @@ export function ReviewLandView({
                   <input
                     id="confirm-sha-input"
                     type="text"
+                    disabled={busy || repairOpen}
                     value={confirmSha}
                     onChange={(e) => setConfirmSha(e.target.value)}
                     placeholder={candidate.shortSha}
@@ -666,16 +668,20 @@ export function ReviewLandView({
               <div className="flex flex-wrap items-center gap-3 pt-1">
                 <button
                   type="submit"
-                  disabled={landing || !candidate.passed}
+                  disabled={!canLand}
                   className="inline-flex items-center gap-2 rounded-lg bg-[#1E3A8A] px-4 py-2 text-xs font-medium text-white hover:bg-[#1E40AF] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
                   <GitMerge className="h-3.5 w-3.5" />
                   {landing ? 'Rechecking & Landing...' : `Approve & Land Candidate ${selectedSide}`}
                 </button>
-                {activeRun.round < 2 && (
+                {activeRun.round === 1 && (
                   <button
                     type="button"
+                    disabled={busy}
                     onClick={() => {
+                      setConfirmSha('');
+                      setDismissedReasons([]);
+                      setLandError(null);
                       setRepairOpen((prev) => !prev);
                       setRepairError(null);
                       if (!repairFeedback && candidate.bugs.length > 0) {
@@ -701,7 +707,7 @@ export function ReviewLandView({
             </form>
           )}
 
-          {!activeRun.landed && activeRun.round < 2 && repairOpen && (
+          {!activeRun.landed && activeRun.round === 1 && repairOpen && (
             <form
               onSubmit={handleSubmitRepair}
               className="pt-4 border-t border-slate-200 dark:border-slate-800 space-y-3"
@@ -714,11 +720,12 @@ export function ReviewLandView({
                   Round 2 builder feedback for Candidate {selectedSide}
                 </label>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Writes a private feedback file for this candidate, runs a fresh Round 2 check in
-                  isolated clones, and invalidates Round 1 reviews.
+                  Save private feedback for the selected demo builder. A scripted repair reruns
+                  checks in fresh clones and replaces Round 1 reviews with new simulated reviews.
                 </p>
                 <textarea
                   id="round2-feedback-input"
+                  disabled={busy}
                   rows={3}
                   value={repairFeedback}
                   onChange={(e) => setRepairFeedback(e.target.value)}
@@ -739,7 +746,7 @@ export function ReviewLandView({
               <div className="flex items-center gap-2">
                 <button
                   type="submit"
-                  disabled={repairing}
+                  disabled={!canRepair}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 dark:bg-slate-100 px-3.5 py-2 text-xs font-medium text-white dark:text-slate-900 hover:bg-slate-800 dark:hover:bg-white disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <RotateCcw className="h-3.5 w-3.5" />
@@ -747,6 +754,7 @@ export function ReviewLandView({
                 </button>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => setRepairOpen(false)}
                   className="px-3 py-2 text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200 cursor-pointer"
                 >

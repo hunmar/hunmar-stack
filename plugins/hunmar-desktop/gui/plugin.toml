@@ -1,38 +1,6 @@
-#:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "hunmar-stack-desktop"
 name = "Hunmar Stack Factory"
-description = "Visual blind-review workbench, Code Mode depth monitor, and human-gated SHA landing gate for hunmar-stack."
 version = "0.1.0"
-
-[entry]
-window = "./init.ts"
-
-[[panels]]
-id = "hunmar-review-dock"
-title = "Factory Review Gate"
-location = "sidebar"
-icon = "git-compare"
-
-[[panels]]
-id = "hunmar-codemode-rail"
-title = "Code Mode & RLM Depth"
-location = "inspector"
-icon = "layers"
-
-[[commands]]
-id = "hunmar.openWorkbench"
-title = "Hunmar Stack: Open Human-Gated Review Workbench"
-
-[[commands]]
-id = "hunmar.runFactoryCheck"
-title = "Hunmar Stack: Run Owner Verification & Mutations"
-
-[[commands]]
-id = "hunmar.exportCodexHandoff"
-title = "Hunmar Stack: Generate Repo Handoff Brief for Codex / OpenCode"
-
-[settings]
-workbenchUrl = "http://localhost:3000"
-blindReviewDefault = true
-requireExplicitShaConfirmation = true
-maxSubagentDepth = 10
+contract = "1.23"
+description = "Compare builds, inspect evidence and open the local workbench."
+entry = "init.js"

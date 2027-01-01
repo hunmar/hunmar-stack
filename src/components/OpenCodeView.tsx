@@ -70,9 +70,7 @@ export function OpenCodeView({ config, onSaveConfig }: OpenCodeViewProps) {
   const depthInfo = describeRlmDepth(depth);
   const isDirty = JSON.stringify(draft) !== JSON.stringify(config);
 
-  const cliSnippet = `OPENCODE_CONFIG_CONTENT="$(cat opencode.json)" \\
-opencode run --standalone --title factory-builder \\
-  --format json --agent factory-builder --model "$BUILDER_1"`;
+  const cliSnippet = 'python -m factory build "$RUN" "$BUILDER_1" "$BUILDER_2"';
 
   function toggleFlag(key: keyof OpenCodeConfig['experimental']) {
     setDraft((prev) => {
@@ -139,9 +137,8 @@ opencode run --standalone --title factory-builder \\
               OpenCode v2 Code Mode & RLM Depth Profile
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 max-w-2xl">
-              Passed via <code className="font-mono text-xs">OPENCODE_CONFIG_CONTENT</code> to each
-              isolated <code className="font-mono text-xs">opencode run --standalone</code> process.
-              Reference release: OpenCode 2.7.0.
+              The factory passes this profile to OpenCode 2.7.0 via <code>OPENCODE_CONFIG_CONTENT</code>.
+              It removes the local Desktop plugin path for isolated builders and reviewers.
             </p>
           </div>
 
@@ -310,7 +307,7 @@ opencode run --standalone --title factory-builder \\
           <div className="rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111827] p-4 space-y-2">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-slate-700 dark:text-slate-300">
-                Standalone invocation used by factory/agents.py
+                Build in two checkouts
               </span>
               <button
                 type="button"
@@ -321,6 +318,10 @@ opencode run --standalone --title factory-builder \\
                 {copiedCmd ? 'Copied' : 'Copy command'}
               </button>
             </div>
+            <p className="text-xs text-slate-600 dark:text-slate-400">
+              Set <code>RUN</code> to a directory created by <code>factory start</code> and
+              both builder variables to configured <code>provider/model</code> names.
+            </p>
             <pre className="rounded-md bg-slate-50 dark:bg-[#0B0F17] border border-slate-200 dark:border-slate-800 p-3 text-xs font-mono text-slate-700 dark:text-slate-300 overflow-x-auto">
               {cliSnippet}
             </pre>

@@ -9,25 +9,24 @@ interface DesktopPluginViewProps {
 const PLUGIN_FILE_LIST = [
   { path: 'plugins/hunmar-desktop/gui/plugin.toml', label: 'gui/plugin.toml' },
   { path: 'plugins/hunmar-desktop/package.json', label: 'package.json' },
-  { path: 'plugins/hunmar-desktop/gui/init.ts', label: 'gui/init.ts' },
-  { path: 'plugins/hunmar-desktop/src/index.ts', label: 'src/index.ts' },
+  { path: 'plugins/hunmar-desktop/gui/init.js', label: 'gui/init.js' },
+  { path: 'plugins/hunmar-desktop/gui/data.js', label: 'gui/data.js' },
+  { path: 'plugins/hunmar-desktop/gui/view.js', label: 'gui/view.js' },
 ] as const;
 
-const INSTALL_SNIPPET = `{
-  "plugins": ["./plugins/hunmar-desktop"]
-}`;
+const DEMO_COMMAND = 'python -m factory demo .runs/queue-demo';
 
 export function DesktopPluginView({ overview }: DesktopPluginViewProps) {
   const [activeFile, setActiveFile] = useState<string>(PLUGIN_FILE_LIST[0].path);
-  const [copiedInstall, setCopiedInstall] = useState(false);
+  const [copied, setCopied] = useState(false);
 
-  async function copyInstall() {
+  async function copyDemo() {
     try {
-      await navigator.clipboard.writeText(INSTALL_SNIPPET);
-      setCopiedInstall(true);
-      setTimeout(() => setCopiedInstall(false), 1800);
+      await navigator.clipboard.writeText(DEMO_COMMAND);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
     } catch {
-      setCopiedInstall(false);
+      setCopied(false);
     }
   }
 
@@ -38,32 +37,35 @@ export function DesktopPluginView({ overview }: DesktopPluginViewProps) {
         <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4">
           <div className="max-w-2xl">
             <h1 className="text-lg font-semibold text-slate-900 dark:text-slate-100">
-              OpenCode Desktop Plugin (<code className="font-mono text-base font-medium">opencode-hunmar-desktop</code>)
+              Factory panel for OpenCode Desktop
             </h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-              Targets OpenCode Desktop v2.2+ via the{' '}
-              <code className="font-mono text-xs">./gui-experimental</code> export and{' '}
-              <code className="font-mono text-xs">gui/plugin.toml</code> manifest. Embeds the
-              blind A/B review dock and Code Mode depth inspector directly inside the Desktop app
-              while preserving the human-only SHA landing gate.
+              Open the repository root in OpenCode Desktop 2.7.0 and start a session.
+              The project’s <code>opencode.json</code> already lists the local plugin.
+              If prompted, review and enable <strong>Hunmar Stack Factory</strong>.
+              The native panel needs no npm install or global configuration.
+            </p>
+            <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+              <code>hunmar-stack-desktop</code> · GUI contract 1.23 · <code>gui/init.js</code>
             </p>
           </div>
 
-          <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] p-3.5 text-xs space-y-2 shrink-0 w-full lg:w-auto lg:min-w-[260px]">
+          <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0D131F] p-3.5 text-xs space-y-2 shrink-0 w-full lg:w-auto min-w-0">
             <div className="flex items-center justify-between gap-4">
               <span className="font-medium text-slate-700 dark:text-slate-300">
-                Enable in OpenCode Desktop
+                Try the panel from Terminal
               </span>
               <button
                 type="button"
-                onClick={copyInstall}
+                onClick={copyDemo}
                 className="inline-flex items-center gap-1 text-[#1E3A8A] dark:text-blue-400 font-medium hover:underline cursor-pointer"
               >
-                {copiedInstall ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copiedInstall ? 'Copied' : 'Copy'}
+                {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                {copied ? 'Copied' : 'Copy'}
               </button>
             </div>
-            <pre className="font-mono text-slate-700 dark:text-slate-300">{INSTALL_SNIPPET}</pre>
+            <pre className="font-mono text-slate-700 dark:text-slate-300 overflow-x-auto">{DEMO_COMMAND}</pre>
+            <p className="text-slate-500 dark:text-slate-400">Use Python 3.11+, Git and a new run name.</p>
           </div>
         </div>
 
@@ -72,35 +74,34 @@ export function DesktopPluginView({ overview }: DesktopPluginViewProps) {
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <PanelLeft className="h-4 w-4 text-slate-500" />
-              <span>Sidebar: Factory Review Gate</span>
+              <span>Review with <code>/factory</code></span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Mounts the Review & Land workbench at <code className="font-mono">?view=review</code>{' '}
-              so operators inspect anonymous diffs and test logs without switching to a terminal.
+              Open the Factory panel and press Refresh. Choose a run from <code>.runs/</code> to
+              compare A and B, read check logs and inspect review findings.
             </p>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <Layers className="h-4 w-4 text-slate-500" />
-              <span>Inspector: Code Mode & RLM Depth</span>
+              <span>Open <code>/workbench</code></span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Surfaces active experimental flags (<code className="font-mono">full_codemode</code>,{' '}
-              <code className="font-mono">codemode_repl</code>,{' '}
-              <code className="font-mono">subagent_depth: 10</code>) alongside builder step caps.
+              Start this optional app with <code>npm ci</code> and <code>npm run dev</code>.
+              The command opens <code>http://127.0.0.1:3000</code> in your browser.
+              Browser demos use a separate temporary directory.
             </p>
           </div>
 
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900 dark:text-slate-100">
               <ShieldAlert className="h-4 w-4 text-slate-500" />
-              <span>Server Guard Hook (<code className="font-mono text-xs">src/index.ts</code>)</span>
+              <span>Approve in Terminal</span>
             </div>
             <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-              Enforces tool-free reviews, blocks builder writes to{' '}
-              <code className="font-mono">.factory/*</code> and{' '}
-              <code className="font-mono">.github/workflows/*</code>, and caps subagent depth.
+              The panel can copy a landing command. The owner runs it in Terminal, inspects the
+              full diff and recheck, then types the 12-character commit SHA to approve.
             </p>
           </div>
         </div>
@@ -125,11 +126,11 @@ export function DesktopPluginView({ overview }: DesktopPluginViewProps) {
               </button>
             ))}
           </div>
-          <span className="text-xs font-mono text-slate-500 dark:text-slate-400">{activeFile}</span>
+          <span className="text-xs font-mono text-slate-500 dark:text-slate-400 break-all">{activeFile}</span>
         </div>
 
         <pre className="p-5 text-xs font-mono text-slate-800 dark:text-slate-200 overflow-x-auto leading-relaxed max-h-[520px]">
-          {overview?.plugins[activeFile] || 'Loading plugin file...'}
+          {overview ? overview.plugins[activeFile] || 'File unavailable in this checkout.' : 'Loading plugin file...'}
         </pre>
       </section>
     </div>

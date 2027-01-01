@@ -85,6 +85,7 @@ export interface RunSummary {
 
 export interface OpenCodeConfig {
   $schema?: string;
+  plugins?: string[];
   share?: string;
   experimental: {
     full_codemode: boolean;
@@ -185,7 +186,7 @@ export interface ScoredTrial {
   }>;
 }
 
-export type PullRequestLane = 'codex' | 'opencode-v2' | 'paired-ab';
+export type PullRequestLane = 'codex' | 'gemini' | 'opencode-v2' | 'paired-ab';
 
 export type PullRequestStatus =
   | 'draft'
@@ -211,4 +212,3 @@ export interface PullRequestItem {
   dismissedCount?: number;
   updatedAt: number;
 }
-

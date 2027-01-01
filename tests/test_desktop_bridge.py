@@ -1,4 +1,5 @@
 import tempfile
+import tomllib
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -10,8 +11,56 @@ class DesktopBridgeTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.runs_root = Path(tmp.name) / "runs"
-        self.trials_root = Path(tmp.name) / "trials"
+        root = Path(tmp.name).resolve()  # macOS /private aliases and Windows short paths
+        self.runs_root = root / "runs"
+        self.trials_root = root / "trials"
+
+    def test_overview_exposes_native_desktop_sources(self):
+        plugins = desktop_bridge.overview()["plugins"]
+        root = "plugins/hunmar-desktop/gui/"
+        manifest = tomllib.loads(plugins[root + "plugin.toml"])
+        self.assertEqual(manifest["id"], "hunmar-stack-desktop")
+        self.assertEqual(manifest["entry"], "init.js")
+        self.assertEqual(manifest["contract"], "1.23")
+        self.assertFalse({"commands", "panels"} & manifest.keys())
+        entry = plugins[root + manifest["entry"]]
+        self.assertIn("ctx.AddCommand(", entry)
+        self.assertIn("ctx.AddPanel(", entry)
+        self.assertTrue(all(plugins.values()))
+
+    def test_demo_rejects_redirected_target_and_untrusted_builder_before_git(self):
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            run_id = desktop_bridge.create_demo_run()["id"]
+            run = self.runs_root / run_id / "run"
+            state = project.read(run / "run.json")
+            with patch.object(project, "git") as git:
+                project.write(run / "run.json", dict(state, repo=str(self.trials_root)))
+                self.assertEqual(desktop_bridge.list_runs(), [])
+                with self.assertRaisesRegex(ValueError, "disposable demo"):
+                    desktop_bridge.land_run(run_id, "A", "", [])
+                with self.assertRaisesRegex(ValueError, "disposable demo"):
+                    desktop_bridge.repair_round2(run_id, "A", "Recheck")
+                project.write(run / "run.json", state)
+                path = run / "round-1" / "candidates.json"
+                entries = project.read(path)
+                entries["A"]["builder"] = "1/../../project"
+                project.write(path, entries)
+                with self.assertRaisesRegex(ValueError, "Invalid demo candidate"):
+                    desktop_bridge.land_run(run_id, "A", "", [])
+                with self.assertRaisesRegex(ValueError, "Invalid demo candidate"):
+                    desktop_bridge.repair_round2(run_id, "A", "Recheck")
+                git.assert_not_called()
+
+    def test_workbench_refuses_linked_storage(self):
+        self.trials_root.mkdir(mode=0o700)
+        try:
+            self.runs_root.symlink_to(self.trials_root, target_is_directory=True)
+        except OSError as exc:
+            self.skipTest(f"Directory symlinks unavailable: {exc}")
+        with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
+            with self.assertRaisesRegex(ValueError, "private directory"):
+                desktop_bridge.create_demo_run()
+        self.assertEqual(list(self.trials_root.iterdir()), [])
 
     def test_demo_stays_blind_and_enforces_human_sha_gate(self):
         with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
@@ -40,6 +89,8 @@ class DesktopBridgeTests(unittest.TestCase):
             self.assertEqual(landed_snap["landed"]["side"], winner)
             self.assertEqual(landed_snap["currentHead"], landed_snap["candidates"][winner]["sha"])
             self.assertIn("builder", landed_snap["candidates"][winner])
+            with self.assertRaisesRegex(ValueError, "after a candidate has landed"):
+                desktop_bridge.repair_round2(snap["id"], loser, "Recheck")
 
             # Second landing attempt must fail closed
             with self.assertRaisesRegex(ValueError, "already been landed"):
@@ -82,31 +133,57 @@ class DesktopBridgeTests(unittest.TestCase):
             check=True,
         )
         payload = json.loads(proc.stdout)
+        job_dir = desktop_bridge.RUNS_ROOT.resolve() / payload["id"]
+        self.addCleanup(shutil.rmtree, job_dir, ignore_errors=True)
         self.assertIn("candidates", payload)
         self.assertIn("cliOutput", payload)
-        job_dir = desktop_bridge.RUNS_ROOT / payload["id"]
-        if job_dir.exists():
-            shutil.rmtree(job_dir, ignore_errors=True)
+        winner = next(c for c in payload["candidates"].values() if c["passed"])
+        missing_round = subprocess.run(
+            [sys.executable, "-B", "-m", "factory.desktop_bridge", "land-run", payload["id"], winner["side"]],
+            cwd=project.ROOT,
+            input=json.dumps({"confirmSha": winner["shortSha"]}),
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(missing_round.returncode, 0)
+        self.assertIn("current round", json.loads(missing_round.stderr)["error"])
 
     def test_round2_repair_creates_round2_and_respects_limit(self):
         with patch.object(desktop_bridge, "RUNS_ROOT", self.runs_root):
             snap = desktop_bridge.create_demo_run("repair-test")
+            self.assertEqual(snap["availableRounds"], [1])
             failing = next(s for s, c in snap["candidates"].items() if not c["passed"])
+            run = self.runs_root / snap["id"] / "run"
+            first = project.read(run / "round-1" / "candidates.json")
+            builder = first[failing]["builder"]
             with self.assertRaisesRegex(ValueError, "concrete reproduction feedback"):
                 desktop_bridge.repair_round2(snap["id"], failing, "   ")
 
-            r2 = desktop_bridge.repair_round2(
-                snap["id"],
-                failing,
-                "Clamp free slots with max(0, 3 - running) so running=4 returns [].",
-            )
+            note = "Clamp free slots with max(0, 3 - running) so running=4 returns []."
+            r2 = desktop_bridge.repair_round2(snap["id"], failing, note)
+            self.assertIn(note, (run / f"feedback-{builder}.md").read_text(encoding="utf-8"))
+            self.assertFalse((run / f"feedback-{3 - builder}.md").exists())
             self.assertEqual(r2["round"], 2)
             self.assertEqual(r2["availableRounds"], [1, 2])
             self.assertTrue(all(c["passed"] for c in r2["candidates"].values()))
             self.assertTrue(len(r2["codeModeTrace"]) >= 4)
+            for candidate in r2["candidates"].values():
+                self.assertNotIn("builder", candidate)
+                self.assertEqual(len({r["model"] for r in candidate["reviews"]}), 2)
+                for review in candidate["reviews"]:
+                    self.assertEqual(review["sha"], candidate["sha"])
+                    self.assertIn("Round 2", review["summary"])
+            sha = r2["candidates"]["A"]["shortSha"]
+            with self.assertRaisesRegex(ValueError, "current round"):
+                desktop_bridge.land_run(snap["id"], "A", sha, [], expected_round=1)
+            self.assertEqual(desktop_bridge._snapshot_run(snap["id"])["currentHead"], snap["base"])
 
             with self.assertRaisesRegex(ValueError, "Two rounds exhausted"):
                 desktop_bridge.repair_round2(snap["id"], "A", "Try round 3")
+            stale = project.read(run / "round-1" / "reviews.json")
+            project.write(run / "round-2" / "reviews.json", stale)
+            with self.assertRaisesRegex(ValueError, "Stale"):
+                desktop_bridge.land_run(snap["id"], "A", sha, [], expected_round=2)
 
     def test_overview_exposes_github_pr_configs(self):
         ov = desktop_bridge.overview()

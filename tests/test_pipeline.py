@@ -101,6 +101,18 @@ class FactoryTest(unittest.TestCase):
 
 
 class AdapterTest(unittest.TestCase):
+    def test_worker_omits_only_the_local_desktop_plugin(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(agents, "ROOT", Path(tmp)):
+            root = Path(tmp)
+            profile = {"plugins": ["./plugins/hunmar-desktop", "example"], "experimental": {"subagent_depth": 10}}
+            project.write(root / "opencode.json", profile)
+            with patch.object(agents.subprocess, "run") as run, patch.object(agents, "read_reply"):
+                run.return_value.returncode = 0
+                agents.invoke(root, "builder", "mock/worker", "task", root / "events.jsonl")
+            worker = json.loads(run.call_args.kwargs["env"]["OPENCODE_CONFIG_CONTENT"])
+            self.assertEqual(worker, dict(profile, plugins=["example"]))
+            self.assertEqual(project.read(root / "opencode.json"), profile)
+
     def test_opencode_text_stream(self):
         lines = [dict(type="step_start"), dict(type="text", part=dict(id="1", text="Earlier")),
                  dict(type="text", part=dict(id="2", text="Fi")),
